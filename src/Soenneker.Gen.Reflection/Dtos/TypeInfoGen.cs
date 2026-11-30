@@ -111,7 +111,7 @@ public readonly struct TypeInfoGen
     public PropertyInfoGen[] Properties
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => PropertyRegistry.GetPropertiesForType(_id).ToArray();
+        get => PropertyRegistry.GetPropertiesForTypeArray(_id);
     }
 
     /// <summary>
@@ -120,7 +120,7 @@ public readonly struct TypeInfoGen
     public FieldInfoGen[] Fields
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => FieldRegistry.GetFieldsForType(_id).ToArray();
+        get => FieldRegistry.GetFieldsForTypeArray(_id);
     }
 
     /// <summary>
@@ -129,7 +129,7 @@ public readonly struct TypeInfoGen
     public MethodInfoGen[] Methods
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => MethodRegistry.GetMethodsForType(_id).ToArray();
+        get => MethodRegistry.GetMethodsForTypeArray(_id);
     }
 
     /// <summary>

@@ -66,10 +66,12 @@ public static class PropertyRegistry
     /// <param name="typeId">Identifier of the type to target.</param>
     /// <returns>The requested read Only Span.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static ReadOnlySpan<PropertyInfoGen> GetPropertiesForType(ulong typeId)
+    public static ReadOnlySpan<PropertyInfoGen> GetPropertiesForType(ulong typeId) => GetPropertiesForTypeArray(typeId);
+
+    internal static PropertyInfoGen[] GetPropertiesForTypeArray(ulong typeId)
     {
         if (!_typeToPropertyIds.TryGetValue(typeId, out var propertyMap))
-            return ReadOnlySpan<PropertyInfoGen>.Empty;
+            return Array.Empty<PropertyInfoGen>();
 
         var result = new PropertyInfoGen[propertyMap.Count];
         int index = 0;

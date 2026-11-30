@@ -66,10 +66,12 @@ public static class MethodRegistry
     /// <param name="typeId">Identifier of the type to target.</param>
     /// <returns>The requested read Only Span.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static ReadOnlySpan<MethodInfoGen> GetMethodsForType(ulong typeId)
+    public static ReadOnlySpan<MethodInfoGen> GetMethodsForType(ulong typeId) => GetMethodsForTypeArray(typeId);
+
+    internal static MethodInfoGen[] GetMethodsForTypeArray(ulong typeId)
     {
         if (!_typeToMethodIds.TryGetValue(typeId, out var methodMap))
-            return ReadOnlySpan<MethodInfoGen>.Empty;
+            return Array.Empty<MethodInfoGen>();
 
         var result = new MethodInfoGen[methodMap.Count];
         int index = 0;

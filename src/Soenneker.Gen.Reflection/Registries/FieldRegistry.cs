@@ -66,10 +66,12 @@ public static class FieldRegistry
     /// <param name="typeId">Identifier of the type to target.</param>
     /// <returns>The requested read Only Span.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static ReadOnlySpan<FieldInfoGen> GetFieldsForType(ulong typeId)
+    public static ReadOnlySpan<FieldInfoGen> GetFieldsForType(ulong typeId) => GetFieldsForTypeArray(typeId);
+
+    internal static FieldInfoGen[] GetFieldsForTypeArray(ulong typeId)
     {
         if (!_typeToFieldIds.TryGetValue(typeId, out var fieldMap))
-            return ReadOnlySpan<FieldInfoGen>.Empty;
+            return Array.Empty<FieldInfoGen>();
 
         var result = new FieldInfoGen[fieldMap.Count];
         int index = 0;
