@@ -20,7 +20,7 @@
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="Soenneker.Tests.Attributes.Local" Version="11.0.190" />
+        <PackageReference Include="Soenneker.Tests.Attributes.Local" Version="11.0.191" />
         <PackageReference Include="Soenneker.Tests.Benchmark" Version="11.0.259" />
         <PackageReference Include="Soenneker.Utils.Test" Version="11.0.349" />
         <PackageReference Include="Soenneker.Tests.Unit" Version="11.0.1458" />
