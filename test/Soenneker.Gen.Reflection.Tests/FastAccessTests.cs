@@ -55,6 +55,7 @@ public class FastAccessTests
 
 public class FastAccessModel
 {
+    public System.Collections.Generic.Dictionary<string, string?>? Metadata { get; set; }
     public int Value { get; set; }
     public int ReadOnly => Value;
     public int Field;

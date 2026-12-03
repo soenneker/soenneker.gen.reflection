@@ -74,8 +74,8 @@ internal static class NonPublicEmitter
             if (member is IFieldSymbol f && Hidden(f) && !f.IsFixedSizeBuffer && !f.IsConst && !f.IsVolatile && Supported(f.Type))
             {
                 string value = TypePlanEmitter.Name(f.Type);
-                Stub(f.IsStatic ? "StaticField" : "Field", f.MetadataName, "ref " + TypePlanEmitter.Name(f.OriginalDefinition.Type), stub, self);
-                string write = f.IsReadOnly ? "null" : $"static (instance, value) => {invoke}({receiver}) = ({value})value!";
+                Stub(f.IsStatic ? "StaticField" : "Field", f.MetadataName, "ref " + TypePlanEmitter.AnnotatedName(f.OriginalDefinition.Type), stub, self);
+                string write = f.IsReadOnly ? "null" : $"static (instance, value) => {invoke}({receiver}) = ({TypePlanEmitter.AnnotatedName(f.Type)})value!";
                 memberAccess.Add(f, $"Plan{typeIndex}.Value.NonPublic.Members[{fields.Count}]");
                 var extra = TypePlanEmitter.MemberInitializer(f.Type, f.IsReadOnly ? null : item => $"{invoke}({receiver}) = {item}");
                 fields.Add($"{TypePlanEmitter.MemberConstructor(f.Type, compilation)}{literal}, typeof({value}), MemberTypes.Field, {isStatic}, static instance => {invoke}({receiver}), {write}){attributes.Initializer(f, compilation, extra)}");
@@ -87,13 +87,13 @@ internal static class NonPublicEmitter
                 string kind = p.IsStatic ? "StaticMethod" : "Method";
                 if (p.GetMethod is { } get && Hidden(get) && Ordinary(get))
                 {
-                    Stub(kind, get.MetadataName, TypePlanEmitter.Name(p.OriginalDefinition.Type), stub + "Get", self);
+                    Stub(kind, get.MetadataName, TypePlanEmitter.AnnotatedName(p.OriginalDefinition.Type), stub + "Get", self);
                     getter = $"static instance => {invoke}Get({receiver})";
                 }
                 if (p.SetMethod is { IsInitOnly: false } set && Hidden(set) && Ordinary(set))
                 {
-                    Stub(kind, set.MetadataName, "void", stub + "Set", $"{self}, {TypePlanEmitter.Name(p.OriginalDefinition.Type)} value");
-                    setter = $"static (instance, value) => {invoke}Set({receiver}, ({value})value!)";
+                    Stub(kind, set.MetadataName, "void", stub + "Set", $"{self}, {TypePlanEmitter.AnnotatedName(p.OriginalDefinition.Type)} value");
+                    setter = $"static (instance, value) => {invoke}Set({receiver}, ({TypePlanEmitter.AnnotatedName(p.Type)})value!)";
                 }
                 if (getter != "null" || setter != "null")
                 {

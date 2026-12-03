@@ -262,7 +262,7 @@ internal static class TypePlanEmitter
             return false;
         string access = $"{Receiver(type, symbol.IsStatic)}.@{symbol.Name}";
         string getter = read ? $"static instance => {access}" : "null";
-        string setter = write ? $"static (instance, value) => {access} = ({Name(value)})value!" : "null";
+        string setter = write ? $"static (instance, value) => {access} = ({AnnotatedName(value)})value!" : "null";
         var extra = MemberInitializer(value, write ? item => $"{access} = {item}" : null);
         if (read && symbol is IPropertySymbol { IsStatic: true })
             extra += $", StaticPropertyGetter = static () => {{ try {{ return {access}; }} catch (global::System.Exception error) {{ throw new global::System.Reflection.TargetInvocationException(error); }} }}";
@@ -293,7 +293,7 @@ internal static class TypePlanEmitter
         if (assign == null) return traits;
         var nullable = type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } named ? named.TypeArguments[0] : null;
         string clear = type.IsReferenceType || nullable != null ? $"if (value is null) {{ {assign("default!")}; return true; }} " : "";
-        return traits + $", CheckedSetter = static (instance, value) => {{ if (value is {Name(nullable ?? type)} item) {{ {assign("item")}; return true; }} {clear}return false; }}";
+        return traits + $", CheckedSetter = static (instance, value) => {{ if (value is {AnnotatedName((nullable ?? type).WithNullableAnnotation(NullableAnnotation.NotAnnotated))} item) {{ {assign("item")}; return true; }} {clear}return false; }}";
     }
 
     private static bool Accessible(ISymbol symbol) => symbol.DeclaredAccessibility == Accessibility.Public &&
