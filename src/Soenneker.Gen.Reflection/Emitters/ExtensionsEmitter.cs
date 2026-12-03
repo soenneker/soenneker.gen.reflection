@@ -1,6 +1,6 @@
 using Microsoft.CodeAnalysis;
 using System;
-using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Text;
 using System.Runtime.CompilerServices;
 
@@ -14,7 +14,7 @@ internal static class ExtensionsEmitter
     /// <summary>
     /// Emits optimized extension methods file for all collected types
     /// </summary>
-    public static void EmitExtensionsFile(SourceProductionContext context, HashSet<ITypeSymbol> generatedTypes)
+    public static void EmitExtensionsFile(SourceProductionContext context, ImmutableArray<(string Field, string Method)> members)
     {
         try
         {
@@ -35,53 +35,11 @@ internal static class ExtensionsEmitter
             sb.AppendLine("public static partial class TypeGenExtensions");
             sb.AppendLine("{");
 
-            // Generate cached TypeInfoGen instances first
-            foreach (ITypeSymbol? typeSymbol in generatedTypes)
-            {
-                if (typeSymbol == null) continue;
-                
-                string typeName = typeSymbol.ToDisplayString();
-                string className = Emitter.SanitizeTypeName(typeSymbol.ToDisplayString());
-                
-                // Generate cached static readonly field
-                sb.AppendLine($"    /// <summary>");
-                sb.AppendLine($"    /// Cached TypeInfoGen instance for {typeName}");
-                sb.AppendLine($"    /// </summary>");
-                sb.AppendLine($"    private static readonly TypeInfoGen _{className}TypeInfo = ");
-                sb.AppendLine($"        new TypeInfoGen(\"{Emitter.GetTypeName(typeSymbol)}\", \"{typeSymbol.ToDisplayString()}\", \"{typeSymbol.ToDisplayString()}, {typeSymbol.ContainingAssembly?.Name ?? "Unknown"}\", {typeSymbol.IsValueType.ToString().ToLower()}, {typeSymbol.IsReferenceType.ToString().ToLower()}, {(typeSymbol is INamedTypeSymbol namedType && namedType.IsGenericType).ToString().ToLower()}, {Emitter.IsNullableType(typeSymbol).ToString().ToLower()}, ");
-                
-                // For array types, use empty arrays
-                if (typeSymbol is IArrayTypeSymbol)
-                {
-                    sb.AppendLine($"            Array.Empty<FieldInfoGen>(), Array.Empty<PropertyInfoGen>(), Array.Empty<MethodInfoGen>(), {Emitter.GetUnderlyingTypeName(typeSymbol)}, {Emitter.GetGenericTypeArgumentNames(typeSymbol)});");
-                }
-                else
-                {
-                    sb.AppendLine($"            {className}TypeInfoGen.Fields, {className}TypeInfoGen.Properties, {className}TypeInfoGen.Methods, {Emitter.GetUnderlyingTypeName(typeSymbol)}, {Emitter.GetGenericTypeArgumentNames(typeSymbol)}, {className}TypeInfoGen.GetFieldIndex, {className}TypeInfoGen.GetPropertyIndex, {className}TypeInfoGen.GetMethodIndex);");
-                }
-                sb.AppendLine();
-            }
-            
-            // Generate GetTypeGen extension methods that return cached instances
-            foreach (ITypeSymbol? typeSymbol in generatedTypes)
-            {
-                if (typeSymbol == null) continue;
-                
-                string typeName = typeSymbol.ToDisplayString();
-                string className = Emitter.SanitizeTypeName(typeSymbol.ToDisplayString());
-                
-                // Generate instance method replacement that returns cached instance
-                sb.AppendLine($"    /// <summary>");
-                sb.AppendLine($"    /// Optimized GetTypeGen for {typeName}");
-                sb.AppendLine($"    /// </summary>");
-                sb.AppendLine($"    [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]");
-                sb.AppendLine($"    public static TypeInfoGen GetTypeGen(this {typeName} obj)");
-                sb.AppendLine($"    {{");
-                sb.AppendLine($"        return _{className}TypeInfo;");
-                sb.AppendLine($"    }}");
-                sb.AppendLine();
-            }
-            
+            foreach (var member in members)
+                sb.Append(member.Field);
+            foreach (var member in members)
+                sb.Append(member.Method);
+
             sb.AppendLine("}");
             sb.AppendLine();
             sb.AppendLine("}");
@@ -105,5 +63,42 @@ internal static class ExtensionsEmitter
             sb.AppendLine("}");
             Emitter.AddSource(context, "TypeGenExtensions.g.cs", sb);
         }
+    }
+
+    public static (string Field, string Method) BuildMember(ITypeSymbol typeSymbol)
+    {
+        string typeName = typeSymbol.ToDisplayString();
+        string className = Emitter.SanitizeTypeName(typeName);
+        var sb = new StringBuilder();
+        // Generate cached static readonly field
+        sb.AppendLine($"    /// <summary>");
+        sb.AppendLine($"    /// Cached TypeInfoGen instance for {typeName}");
+        sb.AppendLine($"    /// </summary>");
+        sb.AppendLine($"    private static readonly TypeInfoGen _{className}TypeInfo = ");
+        sb.AppendLine($"        new TypeInfoGen(\"{Emitter.GetTypeName(typeSymbol)}\", \"{typeName}\", \"{typeName}, {typeSymbol.ContainingAssembly?.Name ?? "Unknown"}\", {typeSymbol.IsValueType.ToString().ToLower()}, {typeSymbol.IsReferenceType.ToString().ToLower()}, {(typeSymbol is INamedTypeSymbol namedType && namedType.IsGenericType).ToString().ToLower()}, {Emitter.IsNullableType(typeSymbol).ToString().ToLower()}, ");
+
+        // For array types, use empty arrays
+        if (typeSymbol is IArrayTypeSymbol)
+        {
+            sb.AppendLine($"            Array.Empty<FieldInfoGen>(), Array.Empty<PropertyInfoGen>(), Array.Empty<MethodInfoGen>(), {Emitter.GetUnderlyingTypeName(typeSymbol)}, {Emitter.GetGenericTypeArgumentNames(typeSymbol)});");
+        }
+        else
+        {
+            sb.AppendLine($"            {className}TypeInfoGen.Fields, {className}TypeInfoGen.Properties, {className}TypeInfoGen.Methods, {Emitter.GetUnderlyingTypeName(typeSymbol)}, {Emitter.GetGenericTypeArgumentNames(typeSymbol)}, {className}TypeInfoGen.GetFieldIndex, {className}TypeInfoGen.GetPropertyIndex, {className}TypeInfoGen.GetMethodIndex);");
+        }
+        sb.AppendLine();
+        string field = sb.ToString();
+        sb.Clear();
+        // Generate instance method replacement that returns cached instance
+        sb.AppendLine($"    /// <summary>");
+        sb.AppendLine($"    /// Optimized GetTypeGen for {typeName}");
+        sb.AppendLine($"    /// </summary>");
+        sb.AppendLine($"    [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]");
+        sb.AppendLine($"    public static TypeInfoGen GetTypeGen(this {typeName} obj)");
+        sb.AppendLine($"    {{");
+        sb.AppendLine($"        return _{className}TypeInfo;");
+        sb.AppendLine($"    }}");
+        sb.AppendLine();
+        return (field, sb.ToString());
     }
 }

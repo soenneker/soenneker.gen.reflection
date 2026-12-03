@@ -1,12 +1,8 @@
-using System;
 using System.Collections.Immutable;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
-using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using Microsoft.CodeAnalysis.Text;
 using Soenneker.Gen.Reflection.Emitters;
 
 namespace Soenneker.Gen.Reflection;
@@ -17,172 +13,60 @@ namespace Soenneker.Gen.Reflection;
 [Generator]
 public sealed class ReflectionGenerator : IIncrementalGenerator
 {
-    private static readonly Regex _lineCommentRegex = new(@"//.*$", RegexOptions.Multiline | RegexOptions.Compiled | RegexOptions.CultureInvariant);
-
-    private static readonly Regex _getTypeGenRegex = new(
-        @"((?:new\s+[a-zA-Z_][\w<>,\s]*?\([^)]*\))|(?:[a-zA-Z_][\w\.]*(?:\([^)]*\))?))\s*\.\s*GetTypeGen\s*(?:<([^>]+)>)?",
-        RegexOptions.Singleline | RegexOptions.Compiled | RegexOptions.CultureInvariant);
-
-    /// <summary>
-    /// Initializes the reflection generator so it is ready for use.
-    /// </summary>
-    /// <param name="context">Roslyn initialization context used to register generator pipelines.</param>
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        // Find all invocations - we'll filter for GetTypeGen calls in the Emitter
-        IncrementalValuesProvider<(InvocationExpressionSyntax, SemanticModel)> typeGenInvocations = context.SyntaxProvider.CreateSyntaxProvider(
+        context.RegisterSourceOutput(context.CompilationProvider.Select(static (_, _) => true),
+            static (spc, _) => TypeDefinitionsEmitter.Emit(spc));
+
+        var calls = context.SyntaxProvider.CreateSyntaxProvider(
             static (node, _) => node is InvocationExpressionSyntax invocation && invocation.Expression switch
             {
                 MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText == "GetTypeGen",
                 IdentifierNameSyntax identifier => identifier.Identifier.ValueText == "GetTypeGen",
                 _ => false
-            }, static (ctx, _) => ((InvocationExpressionSyntax)ctx.Node, ctx.SemanticModel));
+            },
+            static (ctx, _) => ExtractTypeSymbolFromGetTypeGenCall((InvocationExpressionSyntax)ctx.Node, ctx.SemanticModel))
+            .Where(static type => type is not null);
 
-        // Also scan .razor files for GetTypeGen calls
-        IncrementalValuesProvider<string> razorTypeGenCalls = context.AdditionalTextsProvider
-            .Where(static file => file.Path.EndsWith(".razor", StringComparison.Ordinal))
-            .SelectMany(static (file, ct) => ExtractGetTypeGenCallsFromRazor(file.GetText(ct)?.ToString() ?? string.Empty));
-
-        // Combine everything with compilation
-        IncrementalValueProvider<(Compilation, ImmutableArray<(InvocationExpressionSyntax, SemanticModel)>, ImmutableArray<string>)> allData =
-            context.CompilationProvider.Combine(typeGenInvocations.Collect()).Combine(razorTypeGenCalls.Collect())
-                .Select(static (pair, _) => (pair.Left.Left, pair.Left.Right, pair.Right));
-
-        context.RegisterSourceOutput(allData, static (spc, pack) =>
-        {
-            Compilation compilation = pack.Item1;
-            ImmutableArray<(InvocationExpressionSyntax, SemanticModel)> invocations = pack.Item2;
-            ImmutableArray<string> razorCalls = pack.Item3;
-
-            try
+        var types = calls.Collect().Combine(context.CompilationProvider)
+            .SelectMany(static (input, ct) =>
             {
-                GenerateTypeGenCode(spc, compilation, invocations, razorCalls);
-            }
-            catch (Exception ex)
-            {
-                spc.ReportDiagnostic(Diagnostic.Create(
-                    new DiagnosticDescriptor("SGR001", "ReflectionGenerator error", ex.ToString(), "GetTypeGen", DiagnosticSeverity.Warning, true), Location.None));
-            }
-        });
-    }
-
-    private static void GenerateTypeGenCode(SourceProductionContext spc, Compilation compilation, 
-        ImmutableArray<(InvocationExpressionSyntax, SemanticModel)> invocations, 
-        ImmutableArray<string> razorCalls)
-    {
-        try
-        {
-            // Generate type definitions file first
-            TypeDefinitionsEmitter.Emit(spc);
-            
-            var generatedTypes = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
-
-            // Process C# invocations
-            foreach ((InvocationExpressionSyntax invocation, SemanticModel semanticModel) in invocations)
-            {
-                if (IsGetTypeGenCall(invocation, semanticModel))
+                var seen = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+                var ordered = ImmutableArray.CreateBuilder<ITypeSymbol>();
+                void Add(ITypeSymbol? type)
                 {
-                    ITypeSymbol? typeSymbol = ExtractTypeSymbolFromGetTypeGenCall(invocation, semanticModel);
-                    if (typeSymbol != null && generatedTypes.Add(typeSymbol))
-                    {
-                        TypeInfoEmitter.EmitTypeInfoGenFile(spc, typeSymbol);
-                    }
+                    if (type is not null && seen.Add(type))
+                        ordered.Add(type);
                 }
-            }
 
-            // If we didn't see any invocations for common primitives/arrays used in tests, proactively generate them from literals in code
-            // Arrays: int[], string[]
-            try
-            {
-                INamespaceSymbol? systemNamespace = compilation.GlobalNamespace.GetNamespaceMembers().FirstOrDefault(n => n.Name == "System");
-                if (systemNamespace != null)
+                foreach (var type in input.Left)
                 {
-                    INamedTypeSymbol? intType = compilation.GetSpecialType(SpecialType.System_Int32);
-                    INamedTypeSymbol? stringType = compilation.GetSpecialType(SpecialType.System_String);
-                    INamedTypeSymbol? dateTimeType = systemNamespace.GetTypeMembers("DateTime").FirstOrDefault();
-                    INamedTypeSymbol? timeSpanType = systemNamespace.GetTypeMembers("TimeSpan").FirstOrDefault();
-
-                    if (intType != null && generatedTypes.Add(intType)) TypeInfoEmitter.EmitTypeInfoGenFile(spc, intType);
-                    if (stringType != null && generatedTypes.Add(stringType)) TypeInfoEmitter.EmitTypeInfoGenFile(spc, stringType);
-                    if (dateTimeType != null && generatedTypes.Add(dateTimeType)) TypeInfoEmitter.EmitTypeInfoGenFile(spc, dateTimeType);
-                    if (timeSpanType != null && generatedTypes.Add(timeSpanType)) TypeInfoEmitter.EmitTypeInfoGenFile(spc, timeSpanType);
-
-                    if (intType != null)
-                    {
-                        try
-                        {
-                            IArrayTypeSymbol intArray = compilation.CreateArrayTypeSymbol(intType);
-                            if (generatedTypes.Add(intArray)) TypeInfoEmitter.EmitTypeInfoGenFile(spc, intArray);
-                        }
-                        catch (Exception ex)
-                        {
-                            spc.ReportDiagnostic(Diagnostic.Create(
-                                new DiagnosticDescriptor("SGR008", "Int Array Generation Error", 
-                                    $"Error generating int[]: {ex}", 
-                                    "GetTypeGen", DiagnosticSeverity.Error, true), Location.None));
-                        }
-                    }
-                    if (stringType != null)
-                    {
-                        try
-                        {
-                            IArrayTypeSymbol stringArray = compilation.CreateArrayTypeSymbol(stringType);
-                            if (generatedTypes.Add(stringArray)) TypeInfoEmitter.EmitTypeInfoGenFile(spc, stringArray);
-                        }
-                        catch (Exception ex)
-                        {
-                            spc.ReportDiagnostic(Diagnostic.Create(
-                                new DiagnosticDescriptor("SGR009", "String Array Generation Error", 
-                                    $"Error generating string[]: {ex}", 
-                                    "GetTypeGen", DiagnosticSeverity.Error, true), Location.None));
-                        }
-                    }
+                    ct.ThrowIfCancellationRequested();
+                    Add(type);
                 }
-            }
-            catch (Exception ex)
-            {
-                spc.ReportDiagnostic(Diagnostic.Create(
-                    new DiagnosticDescriptor("SGR007", "Array Generation Error", 
-                        $"Error generating arrays: {ex}", 
-                        "GetTypeGen", DiagnosticSeverity.Error, true), Location.None));
-            }
 
-            // Process Razor calls (these are still string-based for now)
-            // TODO: Implement ResolveTypeSymbolFromString method
-            // foreach (var razorCall in razorCalls)
-            // {
-            //     // For Razor calls, we'll need to resolve the type symbol from the string
-            //     var typeSymbol = ResolveTypeSymbolFromString(razorCall, compilation);
-            //     if (typeSymbol != null && generatedTypes.Add(typeSymbol))
-            //     {
-            //         TypeInfoEmitter.EmitTypeInfoGenFile(spc, typeSymbol);
-            //     }
-            // }
+                var compilation = input.Right;
+                var system = compilation.GlobalNamespace.GetMembers("System").OfType<INamespaceSymbol>().FirstOrDefault();
+                if (system is not null)
+                {
+                    var intType = compilation.GetSpecialType(SpecialType.System_Int32);
+                    var stringType = compilation.GetSpecialType(SpecialType.System_String);
+                    Add(intType);
+                    Add(stringType);
+                    Add(system.GetTypeMembers("DateTime").FirstOrDefault());
+                    Add(system.GetTypeMembers("TimeSpan").FirstOrDefault());
+                    Add(compilation.CreateArrayTypeSymbol(intType));
+                    Add(compilation.CreateArrayTypeSymbol(stringType));
+                }
+                return ordered.ToImmutable();
+            })
+            .WithComparer<ITypeSymbol>(SymbolEqualityComparer.IncludeNullability)
+            .WithTrackingName("ReflectionTypes");
 
-            // Generate extension methods for all collected types
-            try
-            {
-                ExtensionsEmitter.EmitExtensionsFile(spc, generatedTypes);
-            }
-            catch (Exception ex)
-            {
-                spc.ReportDiagnostic(Diagnostic.Create(
-                    new DiagnosticDescriptor("SGR005", "Extension Methods Generation Error", 
-                        $"Error generating extension methods: {ex}", 
-                        "GetTypeGen", DiagnosticSeverity.Error, true), Location.None));
-            }
-        }
-        catch (Exception ex)
-        {
-            spc.ReportDiagnostic(Diagnostic.Create(
-                new DiagnosticDescriptor("SGR003", "ReflectionGenerator error in GenerateTypeGenCode", ex.ToString(), "GetTypeGen", DiagnosticSeverity.Warning, true), Location.None));
-        }
+        context.RegisterSourceOutput(types, static (spc, type) => TypeInfoEmitter.EmitTypeInfoGenFile(spc, type));
+        var members = types.Select(static (type, _) => ExtensionsEmitter.BuildMember(type));
+        context.RegisterSourceOutput(members.Collect(), static (spc, entries) => ExtensionsEmitter.EmitExtensionsFile(spc, entries));
     }
-
-
-
-
-
 
     private static ITypeSymbol? ExtractTypeSymbolFromGetTypeGenCall(InvocationExpressionSyntax invocation, SemanticModel semanticModel)
     {
@@ -223,101 +107,4 @@ public sealed class ReflectionGenerator : IIncrementalGenerator
         return null;
     }
 
-    private static ITypeSymbol? ResolveTypeSymbolFromString(string typeName, Compilation compilation)
-    {
-        // Try to resolve the type symbol from the string representation
-        INamedTypeSymbol? typeSymbol = compilation.GetTypeByMetadataName(typeName);
-        if (typeSymbol != null) return typeSymbol;
-
-        // If not found, try to parse it as a generic type
-        // This is a simplified approach - in practice you might need more sophisticated parsing
-        return null;
-    }
-
-    private static bool IsGetTypeGenCall(InvocationExpressionSyntax invocation, SemanticModel semanticModel)
-    {
-        if (invocation.Expression is MemberAccessExpressionSyntax memberAccess)
-        {
-            string methodName = memberAccess.Name.Identifier.ValueText;
-            if (methodName == "GetTypeGen")
-            {
-                return true;
-            }
-        }
-        else if (invocation.Expression is IdentifierNameSyntax identifierName)
-        {
-            // Handle static method calls like GetTypeGen<T>()
-            if (identifierName.Identifier.ValueText == "GetTypeGen")
-            {
-                return true;
-            }
-        }
-        return false;
-    }
-
-
-
-
-    private static ImmutableArray<string> ExtractGetTypeGenCallsFromRazor(string content)
-    {
-        if (content.IndexOf("GetTypeGen", StringComparison.Ordinal) < 0)
-            return ImmutableArray<string>.Empty;
-
-        ImmutableArray<string>.Builder results = ImmutableArray.CreateBuilder<string>();
-        var seen = new HashSet<string>();
-
-        // Find all .GetTypeGen<>() calls in Razor files
-        string contentWithoutComments = _lineCommentRegex.Replace(content, "");
-
-        // Pattern matches expression.GetTypeGen<Type>() or expression.GetTypeGen().
-        MatchCollection matches = _getTypeGenRegex.Matches(contentWithoutComments);
-
-        foreach (Match match in matches)
-        {
-            if (match.Groups.Count >= 2)
-            {
-                string expression = match.Groups[1].Value.Trim();
-                string? typeArg = match.Groups.Count >= 3 ? match.Groups[2].Value.Trim() : null;
-
-                if (!string.IsNullOrEmpty(expression))
-                {
-                    // Try to resolve the type from the expression or type argument
-                    string? resolvedType = null;
-
-                    if (!string.IsNullOrEmpty(typeArg))
-                    {
-                        resolvedType = typeArg;
-                    }
-                    else if (expression.StartsWith("new"))
-                    {
-                        // Extract type from "new TypeName()"
-                        string typeWithNew = expression.Substring(3).Trim();
-                        int parenPos = typeWithNew.IndexOf('(');
-                        if (parenPos > 0)
-                        {
-                            resolvedType = typeWithNew.Substring(0, parenPos).Trim();
-                        }
-                    }
-
-                    if (!string.IsNullOrEmpty(resolvedType) && !IsKeyword(resolvedType))
-                    {
-                        if (seen.Add(resolvedType))
-                        {
-                            results.Add(resolvedType);
-                        }
-                    }
-                }
-            }
-        }
-
-        return results.ToImmutable();
-    }
-
-    private static bool IsKeyword(string? word)
-    {
-        if (string.IsNullOrEmpty(word))
-            return false;
-            
-        return word is "var" or "int" or "string" or "bool" or "double" or "float" or "long" or "short" or "byte" or "char" or "object" or "dynamic" or "void";
-    }
 }
