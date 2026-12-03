@@ -7,7 +7,7 @@
         <NoWarn>$(NoWarn);1591</NoWarn>
         <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
         <IncludeBuildOutput>false</IncludeBuildOutput>
-        <DevelopmentDependency>true</DevelopmentDependency>
+
         <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
     </PropertyGroup>
 
@@ -49,6 +49,10 @@
     </ItemGroup>
 
     <ItemGroup>
+        <ProjectReference Include="../Soenneker.Gen.Reflection.MemberAccessors/Soenneker.Gen.Reflection.MemberAccessors.csproj" PrivateAssets="all" />
+        <None Include="$(TargetDir)Soenneker.Gen.Reflection.MemberAccessors.dll" Pack="true" PackagePath="tools/" Visible="false" />
+        <ProjectReference Include="../Soenneker.Gen.Reflection.Runtime/Soenneker.Gen.Reflection.Runtime.csproj" PrivateAssets="all" />
+        <None Include="$(TargetDir)Soenneker.Gen.Reflection.Runtime.dll" Pack="true" PackagePath="lib/netstandard2.0/" Visible="false" />
         <None Include="$(TargetPath)" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
         <None Include="$(TargetDir)$(AssemblyName).pdb" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" Condition="Exists('$(TargetDir)$(AssemblyName).pdb')" />
     </ItemGroup>

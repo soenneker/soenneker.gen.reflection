@@ -1,4 +1,14 @@
 <Project>
+    <ItemGroup>
+        <Analyzer Include="$(MSBuildThisFileDirectory)../tools/Soenneker.Gen.Reflection.MemberAccessors.dll" />
+    </ItemGroup>
+    <!-- Library consumers need only the registration generator. Emit the standalone metadata API on direct references. -->
+    <Target Name="SelectSoennekerReflectionAnalyzers" BeforeTargets="CoreCompile"
+            Condition="'$(SoennekerReflectionGenerateMetadata)' == 'false' or ('$(SoennekerReflectionGenerateMetadata)' != 'true' and '@(PackageReference->WithMetadataValue(&quot;Identity&quot;, &quot;Soenneker.Gen.Reflection&quot;))' == '')">
+        <ItemGroup>
+            <Analyzer Remove="@(Analyzer)" Condition="'%(Analyzer.Filename)' == 'Soenneker.Gen.Reflection'" />
+        </ItemGroup>
+    </Target>
     <Target Name="ValidateSoennekerGenReflectionTargetFramework" BeforeTargets="PrepareForBuild;CoreCompile"
             Condition="'$(TargetFramework)' != '' and '$(IsCrossTargetingBuild)' != 'true'">
         <Error Condition="'$(TargetFrameworkIdentifier)' != '.NETCoreApp' or !$([MSBuild]::VersionGreaterThanOrEquals('$(TargetFrameworkVersion)', '10.0'))"
