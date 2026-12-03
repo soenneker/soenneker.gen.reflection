@@ -15,6 +15,7 @@ public sealed class ReflectionGenerator : IIncrementalGenerator
 {
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
+        RuntimeAccessEmitter.Register(context);
         context.RegisterSourceOutput(context.CompilationProvider.Select(static (_, _) => true),
             static (spc, _) => TypeDefinitionsEmitter.Emit(spc));
 

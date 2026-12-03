@@ -5,11 +5,11 @@
 
 # Soenneker.Gen.Reflection
 
-A C# source generator that creates lightweight type and member metadata for types used with `GetTypeGen()`.
+A C# source generator for named member access and lightweight type metadata.
 
 ## Install
 
-Add the package directly to each project containing `GetTypeGen` calls:
+Add the package directly to each project containing generated reflection calls:
 
 ```bash
 dotnet add package Soenneker.Gen.Reflection
@@ -17,7 +17,24 @@ dotnet add package Soenneker.Gen.Reflection
 
 Source generators do not flow transitively through ordinary project references.
 
-## Usage
+## Named member access
+
+```csharp
+using Soenneker.Gen.Reflection;
+
+int age = person.ReadPropertyGen<int>(nameof(Person.Age));
+person.WritePropertyGen(nameof(Person.Age), age + 1);
+var balance = account.ReadFieldGen<decimal>(nameof(Account.Balance));
+account.WriteFieldGen(nameof(Account.Balance), balance + 10m);
+object? receipt = account.InvokeMethodGen(nameof(Account.Deposit), 10m);
+```
+
+Use these extension methods in place of repeated public member lookup and access. The generator inspects calls in the consuming project and emits direct C# access for eligible class receivers and constant names (including `nameof`). At execution it checks the actual receiver type. A runtime name and an `object` receiver can reuse a specialization discovered elsewhere in the project.
+
+For other combinations, property and field calls use the runtime type’s case-sensitive `GetProperty` or `GetField`. Missing members throw `MissingMemberException`. Method calls use public instance `InvokeMember` binding for overloads and arguments requiring conversion. Exceptions from invoked methods or property accessors are wrapped in `TargetInvocationException`. A write to a struct operates on the boxed instance. Runtime-only lookup requires the corresponding members to be preserved in trimmed applications.
+
+## Type metadata
+
 
 ```csharp
 using Soenneker.Gen.Reflection;
@@ -59,13 +76,21 @@ object? value = field?.GetValue(person);
 
 Method metadata includes the name, return type, static flag, and parameter types. It does not invoke methods. When methods are overloaded, `GetMethod(name)` returns the first declared match; inspect `Methods` when the signature matters.
 
-## Scope and limitations
+## Metadata scope and limitations
 
 - Metadata is generated only for types the generator can resolve from C# `GetTypeGen()` calls, plus a small set of built-in primitive types used by the generated support code.
 - Member lookup is case-sensitive and covers members declared directly on the type. It is not a replacement for every `System.Reflection` binding or inheritance option.
 - Property and field accessors box values through `object`; use direct access in performance-critical paths.
 - Generated accessors enforce normal C# accessibility and type casts. Passing an object or assigned value of the wrong type throws the usual cast exception.
-- The API does not create objects, inspect attributes, invoke methods, or access non-public values.
+- The metadata API does not create objects, inspect attributes, or invoke methods. Use `InvokeMethodGen` for named public instance invocation.
+
+## Benchmarks
+
+Run the BenchmarkDotNet project in Release mode. The named access benchmarks include lookup on each reflection call. The Read category measures cached accessors, including a typed delegate created from reflection. The Fallback category uses a runtime name with no generated case.
+
+```bash
+dotnet run -c Release --project test/Soenneker.Gen.Reflection.Benchmarks -- --filter "*"
+```
 
 ## Inspect generated files
 
