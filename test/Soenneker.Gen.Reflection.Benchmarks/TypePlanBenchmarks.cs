@@ -30,6 +30,14 @@ public class TypePlanBenchmarks
     [Benchmark, BenchmarkCategory("Lookup")]
     public object? GeneratedLookup() => GeneratedReflection.GetPlan(_type)!.GetMethod(nameof(BenchmarkModel.ReadValue));
 
+    [Benchmark, BenchmarkCategory("Lookup")]
+    public object? LocalLookup() => GeneratedPlans.GetPlan(_type)!.GetMethod(nameof(BenchmarkModel.ReadValue));
+
+    private readonly string _name = new string("P31".ToCharArray());
+    [Benchmark(Baseline = true), BenchmarkCategory("PropertyLookup")]
+    public object? ReflectionProperty() => _type.GetProperty(_name, BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public);
+    [Benchmark, BenchmarkCategory("PropertyLookup")]
+    public object? LocalProperty() => GeneratedPlans.GetPlan(_type)!.GetMember(_name, MemberTypes.Property);
     [Benchmark(Baseline = true), BenchmarkCategory("Construction")]
     public object ReflectionConstruct() => _ctor.Invoke(null);
     [Benchmark, BenchmarkCategory("Construction")]

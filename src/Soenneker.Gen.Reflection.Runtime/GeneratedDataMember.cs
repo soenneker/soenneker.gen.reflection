@@ -4,11 +4,15 @@ using System.Reflection;
 namespace Soenneker.Gen.Reflection;
 
 /// <summary>Describes a declared field or property and provides direct access when supported.</summary>
-public sealed class GeneratedDataMember
+public sealed class GeneratedDataMember : GeneratedDeclaration
 {
     public string Name { get; }
     public Type ValueType { get; }
     public MemberTypes Kind { get; }
+    /// <summary>True for a field emitted with the CLR literal flag.</summary>
+    public bool IsLiteral { get; init; }
+    /// <summary>True for a field emitted with the CLR init-only flag.</summary>
+    public bool IsInitOnly { get; init; }
     public bool IsStatic { get; }
     public Func<object?, object?>? Getter { get; }
     public Action<object?, object?>? Setter { get; }

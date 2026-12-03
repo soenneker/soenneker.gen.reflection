@@ -3,7 +3,7 @@ using System;
 namespace Soenneker.Gen.Reflection;
 
 /// <summary>A declared public event with compiled subscription and removal delegates.</summary>
-public sealed class GeneratedEvent
+public sealed class GeneratedEvent : GeneratedDeclaration
 {
     public string Name { get; }
     public Type HandlerType { get; }

@@ -18,5 +18,6 @@
     <Project Path="test/Soenneker.Gen.Reflection.Tests.NuGet/Soenneker.Gen.Reflection.Tests.NuGet.csproj" />
     <Project Path="test/Soenneker.Gen.Reflection.Tests.Types/Soenneker.Gen.Reflection.Tests.Types.csproj" />
     <Project Path="test/Soenneker.Gen.Reflection.Tests/Soenneker.Gen.Reflection.Tests.csproj" />
+    <Project Path="test/Soenneker.Gen.Reflection.UsageAudit/Soenneker.Gen.Reflection.UsageAudit.csproj" />
   </Folder>
 </Solution>
