@@ -1,6 +1,6 @@
 using System.Collections.Immutable;
 using System.Collections.Generic;
-using System.Linq;
+using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Soenneker.Gen.Reflection.Emitters;
@@ -20,47 +20,12 @@ public sealed class ReflectionGenerator : IIncrementalGenerator
             static (spc, _) => TypeDefinitionsEmitter.Emit(spc));
 
         var calls = context.SyntaxProvider.CreateSyntaxProvider(
-            static (node, _) => node is InvocationExpressionSyntax invocation && invocation.Expression switch
-            {
-                MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText == "GetTypeGen",
-                IdentifierNameSyntax identifier => identifier.Identifier.ValueText == "GetTypeGen",
-                _ => false
-            },
-            static (ctx, _) => ExtractTypeSymbolFromGetTypeGenCall((InvocationExpressionSyntax)ctx.Node, ctx.SemanticModel))
-            .Where(static type => type is not null);
+            static (node, _) => node is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax member }
+                                && member.Name.Identifier.ValueText == "GetTypeGen",
+            static (ctx, ct) => GetRequestedType((InvocationExpressionSyntax)ctx.Node, ctx.SemanticModel, ct));
 
         var types = calls.Collect().Combine(context.CompilationProvider)
-            .SelectMany(static (input, ct) =>
-            {
-                var seen = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
-                var ordered = ImmutableArray.CreateBuilder<ITypeSymbol>();
-                void Add(ITypeSymbol? type)
-                {
-                    if (type is not null && seen.Add(type))
-                        ordered.Add(type);
-                }
-
-                foreach (var type in input.Left)
-                {
-                    ct.ThrowIfCancellationRequested();
-                    Add(type);
-                }
-
-                var compilation = input.Right;
-                var system = compilation.GlobalNamespace.GetMembers("System").OfType<INamespaceSymbol>().FirstOrDefault();
-                if (system is not null)
-                {
-                    var intType = compilation.GetSpecialType(SpecialType.System_Int32);
-                    var stringType = compilation.GetSpecialType(SpecialType.System_String);
-                    Add(intType);
-                    Add(stringType);
-                    Add(system.GetTypeMembers("DateTime").FirstOrDefault());
-                    Add(system.GetTypeMembers("TimeSpan").FirstOrDefault());
-                    Add(compilation.CreateArrayTypeSymbol(intType));
-                    Add(compilation.CreateArrayTypeSymbol(stringType));
-                }
-                return ordered.ToImmutable();
-            })
+            .SelectMany(static (input, ct) => CollectTypes(input.Left, input.Right, ct))
             .WithComparer<ITypeSymbol>(SymbolEqualityComparer.IncludeNullability)
             .WithTrackingName("ReflectionTypes");
 
@@ -69,43 +34,38 @@ public sealed class ReflectionGenerator : IIncrementalGenerator
         context.RegisterSourceOutput(members.Collect(), static (spc, entries) => ExtensionsEmitter.EmitExtensionsFile(spc, entries));
     }
 
-    private static ITypeSymbol? ExtractTypeSymbolFromGetTypeGenCall(InvocationExpressionSyntax invocation, SemanticModel semanticModel)
+    private static ITypeSymbol? GetRequestedType(InvocationExpressionSyntax call, SemanticModel model, CancellationToken ct)
     {
-        if (invocation.Expression is MemberAccessExpressionSyntax memberAccess)
-        {
-            ExpressionSyntax expression = memberAccess.Expression;
-            
-            // Handle generic method calls like obj.GetTypeGen<T>()
-            if (memberAccess.Name is GenericNameSyntax genericName)
-            {
-                if (genericName.TypeArgumentList?.Arguments.Count > 0)
-                {
-                    TypeSyntax typeArg = genericName.TypeArgumentList.Arguments[0];
-                    return semanticModel.GetTypeInfo(typeArg).Type;
-                }
-            }
-            
-            // Handle instance calls like obj.GetTypeGen()
-            TypeInfo typeInfo = semanticModel.GetTypeInfo(expression);
-            return typeInfo.Type;
-        }
-        else if (invocation.Expression is IdentifierNameSyntax identifierName)
-        {
-            // Handle static method calls like GetTypeGen<T>()
-            if (identifierName.Identifier.ValueText == "GetTypeGen")
-            {
-                ISymbol? symbol = semanticModel.GetSymbolInfo(identifierName).Symbol;
-                if (symbol is IMethodSymbol methodSymbol && methodSymbol.IsGenericMethod)
-                {
-                    ImmutableArray<ITypeSymbol> typeArgs = methodSymbol.TypeArguments;
-                    if (typeArgs.Length > 0)
-                    {
-                        return typeArgs[0];
-                    }
-                }
-            }
-        }
-        return null;
+        var member = (MemberAccessExpressionSyntax)call.Expression;
+        var target = member.Name is GenericNameSyntax generic ? generic.TypeArgumentList.Arguments[0] : member.Expression;
+        return model.GetTypeInfo(target, ct).Type;
     }
 
+    private static ImmutableArray<ITypeSymbol> CollectTypes(ImmutableArray<ITypeSymbol?> calls, Compilation compilation, CancellationToken ct)
+    {
+        var seen = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+        var types = ImmutableArray.CreateBuilder<ITypeSymbol>();
+
+        void Add(ITypeSymbol? type)
+        {
+            if (type is not null && seen.Add(type))
+                types.Add(type);
+        }
+
+        foreach (var type in calls)
+        {
+            ct.ThrowIfCancellationRequested();
+            Add(type);
+        }
+
+        var integer = compilation.GetSpecialType(SpecialType.System_Int32);
+        var text = compilation.GetSpecialType(SpecialType.System_String);
+        Add(integer);
+        Add(text);
+        Add(compilation.GetSpecialType(SpecialType.System_DateTime));
+        Add(compilation.GetTypeByMetadataName("System.TimeSpan"));
+        Add(compilation.CreateArrayTypeSymbol(integer));
+        Add(compilation.CreateArrayTypeSymbol(text));
+        return types.ToImmutable();
+    }
 }
