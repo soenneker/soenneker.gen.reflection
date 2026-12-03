@@ -39,14 +39,9 @@ public sealed class ReflectionGenerator : IIncrementalGenerator
             }, static (ctx, _) => ((InvocationExpressionSyntax)ctx.Node, ctx.SemanticModel));
 
         // Also scan .razor files for GetTypeGen calls
-        IncrementalValuesProvider<(string path, string content)> razorFiles = context.AdditionalTextsProvider.Where(static file => file.Path.EndsWith(".razor"))
-            .Select(static (file, ct) =>
-            {
-                SourceText? text = file.GetText(ct);
-                return (file.Path, text?.ToString() ?? string.Empty);
-            });
-
-        IncrementalValuesProvider<string> razorTypeGenCalls = razorFiles.SelectMany(static (pair, _) => ExtractGetTypeGenCallsFromRazor(pair.content));
+        IncrementalValuesProvider<string> razorTypeGenCalls = context.AdditionalTextsProvider
+            .Where(static file => file.Path.EndsWith(".razor", StringComparison.Ordinal))
+            .SelectMany(static (file, ct) => ExtractGetTypeGenCallsFromRazor(file.GetText(ct)?.ToString() ?? string.Empty));
 
         // Combine everything with compilation
         IncrementalValueProvider<(Compilation, ImmutableArray<(InvocationExpressionSyntax, SemanticModel)>, ImmutableArray<string>)> allData =

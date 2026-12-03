@@ -21,9 +21,9 @@
 
     <ItemGroup>
         <PackageReference Include="Soenneker.Tests.Attributes.Local" Version="11.0.201" />
-        <PackageReference Include="Soenneker.Tests.Benchmark" Version="11.0.267" />
+        <PackageReference Include="Soenneker.Tests.Benchmark" Version="11.0.268" />
         <PackageReference Include="Soenneker.Utils.Test" Version="11.0.350" />
-        <PackageReference Include="Soenneker.Tests.Unit" Version="11.0.1466" />
+        <PackageReference Include="Soenneker.Tests.Unit" Version="11.0.1467" />
         <PackageReference Include="TUnit" Version="1.90.2" />
     </ItemGroup>
 
