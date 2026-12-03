@@ -20,8 +20,23 @@ internal static class ReflectionSymbols
             !compilation.IsSymbolAccessibleWithin(named, compilation.Assembly) ||
             IsObsolete(named))
             return false;
+        // An accessible friend type may be file-local in metadata or shadowed by a generated type in the consumer.
+        if (named.DeclaredAccessibility == Accessibility.Internal && !SymbolEqualityComparer.Default.Equals(named.ContainingAssembly, compilation.Assembly))
+        {
+            var definition = named.OriginalDefinition;
+            if (!SymbolEqualityComparer.Default.Equals(compilation.GetTypeByMetadataName(SourceMetadataName(definition)), definition))
+                return false;
+        }
         return named.TypeArguments.All(arg => CanName(arg, compilation)) &&
                (named.ContainingType == null || CanName(named.ContainingType, compilation));
+    }
+
+    private static string SourceMetadataName(INamedTypeSymbol type)
+    {
+        string name = type.Arity == 0 ? type.Name : $"{type.Name}`{type.Arity}";
+        if (type.ContainingType != null)
+            return SourceMetadataName(type.ContainingType) + "+" + name;
+        return type.ContainingNamespace.IsGlobalNamespace ? name : type.ContainingNamespace.ToDisplayString() + "." + name;
     }
 
 }
