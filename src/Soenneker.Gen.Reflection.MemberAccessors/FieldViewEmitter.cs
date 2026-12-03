@@ -11,14 +11,14 @@ namespace Soenneker.Gen.Reflection.Emitters;
 
 internal static class FieldViewEmitter
 {
-    internal static string Emit(List<(ITypeSymbol Type, int Index)> entries, Dictionary<ISymbol, string> accessors)
+    internal static string Emit(List<(ITypeSymbol Type, int Index)> entries, Dictionary<ISymbol, string> accessors, Compilation compilation)
     {
         var output = new StringBuilder();
         foreach (var entry in entries)
         {
             if (entry.Type is not INamedTypeSymbol type || type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
                 continue;
-            var fields = new List<(BindingFlags Required, bool Inherited, string? Access)>();
+            var fields = new List<(BindingFlags Required, bool Inherited, string? Access, string? Name, string? ValueType)>();
             for (var owner = type; owner != null; owner = owner.BaseType)
             {
                 bool inherited = !SymbolEqualityComparer.Default.Equals(owner, type);
@@ -51,18 +51,20 @@ internal static class FieldViewEmitter
                         continue;
                     accessors.TryGetValue(field, out string? accessor);
                     Add(field.DeclaredAccessibility == Accessibility.Public ? BindingFlags.Public : BindingFlags.NonPublic,
-                        field.IsStatic ? BindingFlags.Static : BindingFlags.Instance, accessor);
+                        field.IsStatic ? BindingFlags.Static : BindingFlags.Instance, accessor, field.MetadataName,
+                        field.RefKind == RefKind.None && ReflectionSymbols.CanName(field.Type, compilation) ? TypePlanEmitter.Name(field.Type) : null);
                 }
 
-                void Add(BindingFlags visibility, BindingFlags scope, string? accessor)
+                void Add(BindingFlags visibility, BindingFlags scope, string? accessor, string? name = null, string? valueType = null)
                 {
                     var required = scope | visibility;
                     if (inherited && scope == BindingFlags.Static)
                         required |= BindingFlags.FlattenHierarchy;
-                    fields.Add((required, inherited, accessor));
+                    fields.Add((required, inherited, accessor, name, valueType));
                 }
             }
 
+            BindingViewEmitter.EmitNamed(output, entry.Index, "Field", fields);
             BindingViewEmitter.Emit(output, $"FieldViews{entry.Index}", "GeneratedDataMember", fields);
         }
         return output.ToString();

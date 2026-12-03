@@ -10,8 +10,8 @@ public readonly struct GeneratedParameter : IGeneratedAttributeProvider
     private readonly GeneratedCall _call;
     private readonly ParameterAttributes _flags;
     public int Position { get; }
-    public string Name => _call.ParameterNames[Position];
-    public Type ParameterType => _call.ParameterTypes[Position];
+    public string Name => _call.GetParameterName(Position);
+    public Type ParameterType => _call.GetParameterType(Position);
     public Type? GenericTypeDefinition => _call.GetParameterGenericDefinition(Position);
     public bool IsOptional => (_flags & ParameterAttributes.Optional) != 0;
     public bool IsIn => (_flags & ParameterAttributes.In) != 0;

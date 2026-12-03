@@ -22,4 +22,16 @@ public sealed class GeneratedNonPublicMembers
     public GeneratedDataMember? GetMember(string name, MemberTypes kind) => GeneratedTypePlan.FindMember(Members, name, kind);
     public GeneratedCall? GetMethod(string name, params Type[] parameters) => GeneratedTypePlan.Find(Methods, name, parameters, Type.EmptyTypes);
     public GeneratedCall? GetConstructor(params Type[] parameters) => GeneratedTypePlan.Find(Constructors, ".ctor", parameters, Type.EmptyTypes);
+
+    /// <summary>Finds a non-public constructor with the two specified CLR parameter types without allocating a signature array.</summary>
+    public GeneratedCall? GetConstructor(Type first, Type second)
+    {
+        for (int i = 0; i < Constructors.Count; i++)
+        {
+            var ctor = Constructors[i];
+            if (ctor.ParameterCount == 2 && ctor.GetParameterType(0) == first && ctor.GetParameterType(1) == second)
+                return ctor;
+        }
+        return null;
+    }
 }

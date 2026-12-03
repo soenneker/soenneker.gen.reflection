@@ -31,6 +31,15 @@ public class FieldSelectionTests
             var flags = (BindingFlags)mask | BindingFlags.IgnoreCase;
             plan.TryGetFields(flags, out var selected).Should().BeTrue(flags.ToString());
             var expected = type.GetFields(flags);
+            foreach (var name in expected.Select(f => f.Name).Append("Missing").Distinct())
+            {
+                var exactFlags = flags & ~BindingFlags.IgnoreCase;
+                plan.TryGetField(name, exactFlags, out var field).Should().BeTrue();
+                plan.TryGetFieldType(name, exactFlags, out var valueType).Should().BeTrue();
+                valueType.Should().Be(type.GetField(name, exactFlags)?.FieldType);
+                (field?.DeclaringType).Should().Be(type.GetField(name, exactFlags)?.DeclaringType);
+                (field == null).Should().Be(type.GetField(name, exactFlags) == null);
+            }
             selected.Select(f => (f.DeclaringType, f.Name)).Should().Equal(expected.Select(f => (f.DeclaringType, f.Name)), flags.ToString());
             for (int i = 0; i < expected.Length; i++)
                 selected[i].Getter!(instance).Should().Be(expected[i].GetValue(instance));

@@ -36,7 +36,9 @@ var update = plan.GetMethod("UpdateAddress", typeof(string));
 update?.Invoke(customer, "Main Street");
 ```
 
-`GetPlan<T>()` and `GetPlan(typeof(Customer))` request generation. A variable of type `Type` retrieves an existing registration or returns null. Each participating assembly publishes one weakly held resolver. The shared API prefers a plan emitted by the declaring assembly. Within the calling project, `GeneratedPlans.GetPlan<T>()` goes directly to its generated dispatch code. Capture a constructor, method or accessor when repeatedly operating on the same member. For supported signatures, `GetDelegate<Func<Customer, int, int>>()` returns a typed open delegate that takes the customer and an integer argument, avoiding an argument array and boxing. By-reference parameters and value-type instance methods use `Invoke`.
+`GetPlan<T>()` and `GetPlan(typeof(Customer))` request generation. For a runtime `Type`, the compiler also discovers candidate models from expressions such as `model.GetType()`, local initializers, and conditional choices. Apply `[GenerateMemberAccessors]` to a `Type` parameter on a library API to request plans in the calling project. Calls through local functions and source methods can forward a model parameter, including closed type arguments supplied to a generic wrapper. A runtime type with no generated plan returns null. Each participating assembly publishes one weakly held resolver. The shared API prefers a plan emitted by the declaring assembly. Within the calling project, `GeneratedPlans.GetPlan<T>()` goes directly to its generated dispatch code. Capture a constructor, method or accessor when repeatedly operating on the same member. For supported signatures, `GetDelegate<Func<Customer, int, int>>()` returns a typed open delegate that takes the customer and an integer argument, avoiding an argument array and boxing. By-reference parameters and value-type instance methods use `Invoke`.
+
+For a model from a referenced assembly, requesting the root also discovers same-assembly models used by its public instance fields, properties, and constructor parameters, including array elements and generic arguments. For example, requesting an order can also generate the plan for the line items in its list.
 
 Passing one through four individual parameter types to `GetMethod`, `GetConstructor`, or `GetIndexer` uses
 generated signature checks. For supported calls, passing one through four ordinary arguments to `Invoke`
@@ -51,6 +53,20 @@ delegate once with `GetDelegate`. Plans also expose `IsInstanceOfType(value)` an
 for runtime type tests and one-dimensional array allocation. To resolve a registered closed generic type,
 use `GeneratedPlans.GetClosedType(typeof(Dictionary<,>), keyType, valueType)`. The arguments use CLR
 order, including enclosing type arguments for nested types. An unavailable combination returns null.
+
+Enable `<SoennekerReflectionInterceptGenericDispatch>true</SoennekerReflectionInterceptGenericDispatch>` in the calling project to specialize paired methods such as `object Generate(Type type)` and `T Generate<T>()`. Mark the generic method with `[GenerateGenericDispatch]` and the equivalent, nonvirtual class overload with `[GenerateGenericDispatch(AllowDirectCall = true)]`. A call with a known type literal invokes the generic overload directly. A runtime argument with up to eight observed compatible types uses identity checks and calls the original overload on a miss. Calls inside expression trees retain the original method.
+
+Enable `<SoennekerReflectionInterceptGenericTypes>true</SoennekerReflectionInterceptGenericTypes>` in a project to compile ordinary `Type.MakeGenericType` calls. A supported literal call emits the closed `typeof` directly. Calls with runtime arguments check the closed generic types observed in participating projects and fall back to the original virtual method on a miss. Enable the option in the calling library and in consuming projects that supply closed types. Libraries such as AutoBogus that only need the runtime plans and interceptors can set `<SoennekerReflectionGenerateMetadata>false</SoennekerReflectionGenerateMetadata>` to avoid exporting duplicate legacy metadata types into the consumer. The shared `GeneratedReflection.GetClosedType(definition, arguments)` API queries those registrations without constructing missing types or caching query results.
+
+Enable `<SoennekerReflectionInterceptTypeQueries>true</SoennekerReflectionInterceptTypeQueries>` to compile supported calls on a literal `typeof(...)` receiver. This covers generic arguments and definitions, array element types and ranks, array type construction, enum underlying types, and instance checks. Each nonempty `GetGenericArguments()` result is a fresh writable array, including when a caller mutates a previous result. Queries with unsupported operands retain their usual CLR behavior.
+
+`Enum.Parse` and `Enum.TryParse` can compile exact enum names to constants for string and span inputs. The generator handles closed generic calls and runtime type arguments whose possible enum types are visible at the call site. Inputs such as numbers, comma-separated flags, and names requiring case folding retain CLR parsing behavior.
+
+The same option compiles `Enum.ToObject` for integral overloads and boxed values of the observed enum's underlying type. Generated conversions preserve truncation and return a fresh box. Other boxed inputs use the CLR overload. It also compiles `Enum.GetNames`, `GetValues`, `GetValuesAsUnderlyingType`, `GetName`, and `IsDefined`, including the corresponding instance methods on `Type`. Closed generic calls use the enum constants directly. Open generic helpers and runtime `Type` arguments dispatch to enums declared in the calling project or observed there through `typeof` or an enum query. Other enum types use the CLR. Queries that select a name among aliases use the CLR to preserve its choice. Returned arrays retain their normal mutability.
+
+Enable `<SoennekerReflectionInterceptArrayAccess>true</SoennekerReflectionInterceptArrayAccess>` to compile `Array.GetValue` and `SetValue` for array types used in the project. Fixed indices and index arrays support both `int` and `long`. The generated code indexes matching arrays directly. Reads through `Array` still box value-type elements as required by the return type. Writes requiring a CLR conversion and unknown shapes fall back to the original overload.
+
+A generated field or property exposes `ValueTypeTraits` for testing CLR type categories without inspecting the member's type at runtime. Its `CheckedSetter` delegate combines the type check and assignment. It returns false for an incompatible value and accepts null for reference and nullable types.
 
 Plans enumerate supported public **declared** fields, properties, constructors, ordinary methods and events. Accessors and invokers use direct C# calls, including boxed struct mutation and static members. Method lookup uses exact parameter types. For by-reference parameters use `MakeByRefType()` and pass a reusable object array to receive updates. Event descriptors expose `Add` and `Remove`. The `Attributes` list includes representable declared attributes, their constructor signatures and arguments, and named arguments, without running attribute constructors. Unsupported attribute constants and inaccessible attribute types are omitted. Target exceptions propagate directly.
 
@@ -91,6 +107,41 @@ needed, for example when requesting private fields from a reference assembly.
 properties. Each descriptor exposes its declaring type and either `Member` or `Indexer`. Named lookup
 accepts an optional exact return type and exact index parameter types. An ambiguous name throws
 `AmbiguousMatchException`. As with fields, a false result requests fallback for an incomplete selection.
+
+### Generic methods selected at runtime
+
+For a parameterless method with one generic argument, `GeneratedReflection.TryInvokeGeneric(typeof(Factory), "Create", modelType, factory, out var result)` calls an observed specialization directly. A bound plan exposes the same operation. A successful method can return null. Target exceptions propagate directly.
+
+For methods taking ordinary parameters, `GeneratedReflection.GetGenericMethod(typeof(Factory), "Convert", [typeof(int), typeof(string)], [typeof(int)])` looks up the exact closed signature across participating assemblies. A literal signature requests generation when the generator can validate the type arguments and bind the direct C# call. A runtime signature retrieves an existing specialization. Use the returned descriptor to invoke the method or bind a typed delegate.
+
+When a pair of overloads uses `[GenerateGenericDispatch]`, a call to the type-taking overload with a runtime variable also requests specializations for the models registered by that consuming project.
+
+### Existing DynamicInvoke calls
+
+Set `<SoennekerReflectionInterceptDelegates>true</SoennekerReflectionInterceptDelegates>` in a project that calls `Delegate.DynamicInvoke`. The generator emits typed invocation code for supported delegate signatures. A receiver declared as `Delegate` can use a concrete delegate type observed in that project or a plan registered by the consumer. Enable the same option in a consuming project to publish its observed delegate signatures, including when the invocation lives in another assembly. This generates the invoker without a full reflection plan for the delegate or its base classes.
+
+Calls retain multicast order, wrap target exceptions, and update argument arrays after successful invocation. Runtime conversions, unsupported signatures, and unregistered delegate types fall through to the original overload. For a library that owns its fallback, `GeneratedReflection.TryDynamicInvoke(callback, arguments, out result)` returns false when CLR binding is needed.
+
+## Activator and array call sites
+
+Set `<SoennekerReflectionInterceptActivation>true</SoennekerReflectionInterceptActivation>` in the consuming
+project to specialize existing parameterless `Activator.CreateInstance<Model>()` and
+`Activator.CreateInstance(typeof(Model))` calls. Calls taking a runtime `Type` dispatch to constructors
+seen at concrete activation sites in that compilation and then to plans registered in participating assemblies.
+A library can contain only runtime activation calls and still construct models registered by its caller.
+The `Activator.CreateInstance(Type, params object?[]?)` overload also compiles to direct constructor calls
+for supported literal types and registered models. For multiple fixed signatures of the same arity,
+the generated code checks exact argument types. For a single signature of that arity, it accepts
+assignable, non-null arguments. Cases requiring binder conversions, null argument elements, optional
+parameters, by-reference parameters or parameter arrays retain CLR overload selection.
+`Array.CreateInstance(typeof(Element), length)` and the two- and three-length overloads allocate the typed
+array directly. Expression trees retain their original method references. Assembly loading, missing
+constructors, and overloads taking an explicit binder use the CLR.
+
+Libraries receiving a runtime `Type` can call `GeneratedReflection.TryCreateInstance(type, out var instance)`
+to use a registered plan across assemblies. A nullable value type can succeed with a null instance.
+Constructor exceptions propagate directly from this API. Intercepted Activator calls preserve the CLR's
+`TargetInvocationException` behavior.
 
 ## Type discovery, enums and attributes
 
@@ -196,3 +247,14 @@ To inventory reflection API references in a restored consumer project, run
 The audit resolves C# method and property references with Roslyn and reports the target framework,
 source locations, signatures, and counts. It includes identity operations such as `Type.TypeHandle`.
 The counts describe usage frequency in source. Each site still needs a behavior check to establish replacement coverage.
+
+
+## Measuring reflection usage in a consumer
+
+After restoring the consumer, run the coverage tool against its project and selected target framework.
+
+```bash
+dotnet run -c Release --project test/Soenneker.Gen.Reflection.UsageAudit -- --coverage path/to/Consumer.csproj TargetFramework=net11.0 Configuration=Release
+```
+
+The report counts source invocation and property sites bound to CLR reflection APIs and uses Roslyn to identify which invocations bind to this library's interceptors. It lists explicit generated API use separately. Counts are per source location. They exclude method-group conversions, implicit operations, source-generator output, and calls inside dependencies. An intercepted site can still reach a runtime fallback. Pass additional MSBuild property assignments to compare configurations.

@@ -9,6 +9,28 @@ namespace Soenneker.Gen.Reflection.Tests;
 public class AttributeInheritanceTests
 {
     [Test]
+    public void Runtime_attribute_queries_preserve_inheritance_and_virtual_dispatch()
+    {
+        Type[] types = [typeof(AttributeBaseModel), typeof(AttributePresenceLeaf), typeof(PlanMarkerAttribute), new TypeDelegator(typeof(AttributeBaseModel))];
+        Type[] filters = [typeof(RepeatableMarkerAttribute), typeof(PlanMarkerAttribute), typeof(DescriptionAttribute)];
+        Func<MemberInfo, Type, bool, bool> original = Attribute.IsDefined;
+        foreach (var type in types)
+        {
+            Func<Type, bool, bool> instance = type.IsDefined;
+            foreach (bool inherit in new[] { true, false })
+            {
+                foreach (var filter in filters)
+                    Attribute.IsDefined(type, filter, inherit).Should().Be(original(type, filter, inherit));
+
+                bool expected = original(type, typeof(RepeatableMarkerAttribute), inherit);
+                Attribute.IsDefined(type, typeof(RepeatableMarkerAttribute), inherit).Should().Be(expected);
+                CustomAttributeExtensions.IsDefined(type, typeof(RepeatableMarkerAttribute), inherit).Should().Be(expected);
+                type.IsDefined(typeof(RepeatableMarkerAttribute), inherit).Should().Be(instance(typeof(RepeatableMarkerAttribute), inherit));
+            }
+        }
+    }
+
+    [Test]
     public void Field_modifiers_and_declaring_types_match_the_emitted_metadata()
     {
         var plan = GeneratedPlans.GetPlan<AttributeBaseModel>()!;
@@ -36,6 +58,22 @@ public class AttributeInheritanceTests
         plan.IsDefined<ObsoleteTestMarkerAttribute>(true).Should().BeFalse();
         Action ambiguous = () => plan.GetCustomAttribute<RepeatableMarkerAttribute>(true);
         ambiguous.Should().Throw<AmbiguousMatchException>();
+    }
+
+    [Test]
+    public void Literal_attribute_checks_preserve_inheritance_and_argument_binding()
+    {
+        foreach (bool inherit in new[] { false, true })
+        {
+            Attribute.IsDefined(inherit: inherit, attributeType: typeof(RepeatableMarkerAttribute), element: typeof(AttributePresenceLeaf))
+                .Should().Be(inherit);
+            typeof(AttributePresenceLeaf).IsDefined(typeof(ObsoleteTestMarkerAttribute), inherit).Should().BeFalse();
+            typeof(AttributeBaseModel).IsDefined(typeof(RepeatableMarkerAttribute), inherit).Should().BeTrue();
+        }
+        Attribute.IsDefined(typeof(AttributePresenceLeaf), typeof(RepeatableMarkerAttribute)).Should().BeTrue();
+        typeof(AttributePresenceLeaf).IsDefined(typeof(RepeatableMarkerAttribute)).Should().BeTrue();
+        CustomAttributeExtensions.IsDefined(typeof(AttributePresenceLeaf), typeof(PlanMarkerAttribute), true).Should().BeFalse();
+        Attribute.IsDefined(typeof(AttributePresenceLeaf), typeof(PlanMarkerAttribute)).Should().BeFalse();
     }
 
     private static void Compare(IGeneratedAttributeProvider generated, MemberInfo runtime)

@@ -1,5 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
+        <SoennekerReflectionInterceptActivation>true</SoennekerReflectionInterceptActivation>
+        <SoennekerReflectionInterceptGenericTypes>true</SoennekerReflectionInterceptGenericTypes>
+        <SoennekerReflectionInterceptTypeQueries>true</SoennekerReflectionInterceptTypeQueries>
+        <SoennekerReflectionInterceptArrayAccess>true</SoennekerReflectionInterceptArrayAccess>
+        <SoennekerReflectionInterceptGenericDispatch>true</SoennekerReflectionInterceptGenericDispatch>
+        <SoennekerReflectionInterceptDelegates>true</SoennekerReflectionInterceptDelegates>
+        <InterceptorsNamespaces Condition="'$(SoennekerReflectionInterceptActivation)' == 'true' or '$(SoennekerReflectionInterceptGenericTypes)' == 'true' or '$(SoennekerReflectionInterceptTypeQueries)' == 'true' or '$(SoennekerReflectionInterceptArrayAccess)' == 'true' or '$(SoennekerReflectionInterceptDelegates)' == 'true' or '$(SoennekerReflectionInterceptGenericDispatch)' == 'true'">$(InterceptorsNamespaces);Soenneker.Gen.Reflection.Interceptors</InterceptorsNamespaces>
         <OutputType>Exe</OutputType>
         <TargetFramework>net11.0</TargetFramework>
         <Features>$(Features);runtime-async=on</Features>
@@ -28,6 +35,13 @@
     </ItemGroup>
 
     <ItemGroup>
+        <CompilerVisibleProperty Include="SoennekerReflectionInterceptActivation" />
+        <CompilerVisibleProperty Include="SoennekerReflectionInterceptGenericTypes" />
+        <CompilerVisibleProperty Include="SoennekerReflectionInterceptTypeQueries" />
+        <CompilerVisibleProperty Include="SoennekerReflectionInterceptArrayAccess" />
+        <CompilerVisibleProperty Include="SoennekerReflectionInterceptDelegates" />
+        <CompilerVisibleProperty Include="SoennekerReflectionInterceptGenericDispatch" />
+        <ProjectReference Include="../Soenneker.Gen.Reflection.Tests.Types/Soenneker.Gen.Reflection.Tests.Types.csproj" />
         <ProjectReference Include="../../src/Soenneker.Gen.Reflection.Runtime/Soenneker.Gen.Reflection.Runtime.csproj" />
         <ProjectReference Include="../../src/Soenneker.Gen.Reflection.MemberAccessors/Soenneker.Gen.Reflection.MemberAccessors.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
         <ProjectReference Include="..\..\src\Soenneker.Gen.Reflection\Soenneker.Gen.Reflection.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />

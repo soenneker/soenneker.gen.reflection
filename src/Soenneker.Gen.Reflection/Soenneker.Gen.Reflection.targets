@@ -1,5 +1,14 @@
 <Project>
+    <PropertyGroup Condition="'$(SoennekerReflectionInterceptActivation)' == 'true' or '$(SoennekerReflectionInterceptGenericTypes)' == 'true' or '$(SoennekerReflectionInterceptTypeQueries)' == 'true' or '$(SoennekerReflectionInterceptArrayAccess)' == 'true' or '$(SoennekerReflectionInterceptDelegates)' == 'true' or '$(SoennekerReflectionInterceptGenericDispatch)' == 'true'">
+        <InterceptorsNamespaces>$(InterceptorsNamespaces);Soenneker.Gen.Reflection.Interceptors</InterceptorsNamespaces>
+    </PropertyGroup>
     <ItemGroup>
+        <CompilerVisibleProperty Include="SoennekerReflectionInterceptActivation" />
+        <CompilerVisibleProperty Include="SoennekerReflectionInterceptGenericTypes" />
+        <CompilerVisibleProperty Include="SoennekerReflectionInterceptTypeQueries" />
+        <CompilerVisibleProperty Include="SoennekerReflectionInterceptArrayAccess" />
+        <CompilerVisibleProperty Include="SoennekerReflectionInterceptDelegates" />
+        <CompilerVisibleProperty Include="SoennekerReflectionInterceptGenericDispatch" />
         <Analyzer Include="$(MSBuildThisFileDirectory)../tools/Soenneker.Gen.Reflection.MemberAccessors.dll" />
     </ItemGroup>
     <!-- Library consumers need only the registration generator. Emit the standalone metadata API on direct references. -->

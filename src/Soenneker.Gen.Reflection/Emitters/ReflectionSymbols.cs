@@ -8,6 +8,10 @@ internal static class ReflectionSymbols
     internal static bool IsObsolete(ISymbol symbol) =>
         symbol.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "System.ObsoleteAttribute");
 
+    internal static bool CanUnbox(Compilation compilation) =>
+        compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.Unsafe")?.GetMembers("Unbox")
+            .OfType<IMethodSymbol>().Any(m => m.IsStatic && m.ReturnsByRef && m.Arity == 1) == true;
+
     internal static bool CanName(ITypeSymbol type, Compilation compilation)
     {
         if (type is IArrayTypeSymbol array)

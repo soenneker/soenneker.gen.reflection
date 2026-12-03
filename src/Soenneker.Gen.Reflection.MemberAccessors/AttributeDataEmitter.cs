@@ -118,7 +118,7 @@ internal sealed class AttributeDataEmitter
         }
         return $" {{ {string.Join(", ", parts)} }}";
     }
-    private static string? Expression(TypedConstant constant, Compilation compilation)
+    internal static string? Expression(TypedConstant constant, Compilation compilation)
     {
         if (constant.Kind == TypedConstantKind.Error || constant.Type == null || !ReflectionSymbols.CanName(constant.Type, compilation))
             return null;

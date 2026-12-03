@@ -9,6 +9,128 @@ namespace Soenneker.Gen.Reflection.Tests;
 public class CompiledPlanTests
 {
     [Test]
+    public void Open_overloads_distinguish_nested_generic_parameter_positions_and_fixed_types()
+    {
+        var model = new GenericDescriptorModel();
+        _ = GeneratedPlans.GetPlan<GenericDescriptorModel>();
+        Func<Dictionary<string, int[]>, int> first = model.Map<int, string>;
+        Func<Dictionary<string, string[]>, int> second = model.Map<int, string>;
+        Func<List<string>, int> list = model.Map<int, string>;
+        Func<int, int> number = model.Map<int, string>;
+        Func<long, int> wide = model.Map<int, string>;
+        GeneratedCall Bind(Delegate selected) =>
+            GeneratedReflection.ResolveGenericCall(selected.Method.GetGenericMethodDefinition(), typeof(int), typeof(string))!;
+        Bind(first).Invoke(model, new Dictionary<string, int[]>()).Should().Be(3);
+        Bind(second).Invoke(model, new Dictionary<string, string[]>()).Should().Be(4);
+        Bind(list).Invoke(model, new List<string>()).Should().Be(5);
+        Bind(number).Invoke(model, 1).Should().Be(6);
+        Bind(wide).Invoke(model, 1L).Should().Be(7);
+        GeneratedReflection.ResolveGenericCall(second.Method.GetGenericMethodDefinition(), typeof(int), typeof(int)).Should().BeNull();
+    }
+
+    [Test]
+    public void Partial_generic_overloads_distinguish_parameter_types_and_reject_collapsed_signatures()
+    {
+        var model = new GenericDescriptorModel();
+        var plan = GeneratedPlans.GetPlan<GenericDescriptorModel>()!;
+        Func<List<string[]>, int> nested = model.Nested<string>;
+        GeneratedReflection.ResolveGenericCall(nested.Method.GetGenericMethodDefinition(), typeof(string))!.Invoke(model, new List<string[]>()).Should().Be(1);
+        plan.ResolveCall(nested.Method)!.Invoke(model, new List<string[]>()).Should().Be(1);
+        Func<string, int> distinct = model.Choose<string>;
+        plan.ResolveCall(distinct.Method)!.Invoke(model, "sample").Should().Be(10);
+        Func<int, int> collapsed = model.Choose<int>;
+        GeneratedReflection.ResolveGenericCall(collapsed.Method.GetGenericMethodDefinition(), typeof(int)).Should().BeNull();
+        GeneratedReflection.ResolveGenericCall(collapsed.Method.GetGenericMethodDefinition(), typeof(string)).Should().BeNull();
+        GeneratedReflection.ResolveGenericCall(distinct.Method.GetGenericMethodDefinition(), typeof(string))!.Invoke(model, "sample").Should().Be(10);
+        plan.ResolveCall(collapsed.Method).Should().BeNull();
+        var unseen = collapsed.Method.GetGenericMethodDefinition().MakeGenericMethod(typeof(string));
+        plan.ResolveCall(unseen).Should().BeNull();
+    }
+
+    [Test]
+    public void Runtime_generic_overloads_bind_distinct_observed_signatures()
+    {
+        var model = new GenericDescriptorModel();
+        var plan = GeneratedPlans.GetPlan<GenericDescriptorModel>()!;
+        Func<int, int> one = model.Read<int, string>;
+        Func<int, string, int> two = model.Read<int, string>;
+        GeneratedReflection.ResolveGenericCall(one.Method.GetGenericMethodDefinition(), typeof(int), typeof(string))!.Invoke(model, 3).Should().Be(1);
+        GeneratedReflection.ResolveGenericCall(two.Method.GetGenericMethodDefinition(), typeof(int), typeof(string))!.Invoke(model, 3, "two").Should().Be(2);
+        GeneratedReflection.ResolveGenericCall(two.Method.GetGenericMethodDefinition(), typeof(int), typeof(long)).Should().BeNull();
+        GeneratedReflection.ResolveGenericCall(two.Method, typeof(int), typeof(string)).Should().BeNull();
+        plan.ResolveCall(one.Method)!.Invoke(model, 3).Should().Be(1);
+        plan.ResolveCall(two.Method)!.Invoke(model, 3, "two").Should().Be(2);
+        Func<int, int> partial = model.Read<int, long>;
+        plan.ResolveCall(partial.Method)!.Invoke(model, 3).Should().Be(1);
+        var unseen = two.Method.GetGenericMethodDefinition().MakeGenericMethod(typeof(int), typeof(long));
+        plan.ResolveCall(unseen).Should().BeNull();
+    }
+
+    [Test]
+    public void Runtime_generic_method_binding_requires_the_observed_closed_arguments()
+    {
+        var plan = GeneratedPlans.GetPlan<HiddenModel>()!;
+        var model = (HiddenModel)plan.NonPublic.GetConstructor(typeof(int))!.Invoke(null, 0)!;
+        Func<string, string> group = model.Echo<string>;
+        var bound = GeneratedReflection.ResolveCall(group.Method);
+        bound.Should().BeSameAs(plan.GetGenericMethod("Echo", [typeof(string)], typeof(string)));
+        bound!.Invoke(model, "observed").Should().Be("observed");
+        var definition = group.Method.GetGenericMethodDefinition();
+        GeneratedReflection.ResolveCall(definition).Should().BeNull();
+        GeneratedReflection.ResolveCall(definition.MakeGenericMethod(typeof(decimal))).Should().BeNull();
+        GeneratedReflection.ResolveCall(definition.MakeGenericMethod(typeof(List<>))).Should().BeNull();
+    }
+
+    [Test]
+    public void Nonpublic_descriptor_binding_is_explicit_and_requires_complete_groups()
+    {
+        const BindingFlags hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+        var plan = GeneratedReflection.GetPlan<HiddenModel>()!;
+        var ctor = typeof(HiddenModel).GetConstructor(hidden, null, [typeof(int)], null)!;
+        var increment = typeof(HiddenModel).GetMethod("Increment", hidden, null, [typeof(int)], null)!;
+        plan.ResolveCall(ctor).Should().BeNull();
+        GeneratedReflection.ResolveCall(increment).Should().BeNull();
+        var model = (HiddenModel)GeneratedReflection.ResolveCall(ctor, includeNonPublic: true)!.Invoke(null, 4)!;
+        plan.ResolveCall(increment, includeNonPublic: true)!.Invoke(model, 3).Should().Be(7);
+        var other = typeof(HiddenModel).GetMethod("Increment", hidden, null, [typeof(string)], null)!;
+        plan.ResolveCall(other, true)!.Invoke(model, "ab").Should().Be(9);
+        var unsupportedGroup = typeof(HiddenModel).GetMethod("WithRef", hidden, null, [typeof(int)], null)!;
+        plan.ResolveCall(unsupportedGroup, true).Should().BeNull();
+    }
+
+    [Test]
+    public void Runtime_descriptors_bind_the_selected_overload_and_declaring_type()
+    {
+        var plan = GeneratedReflection.GetPlan<InvokeConstructorModel>()!;
+        var ctor = typeof(InvokeConstructorModel).GetConstructor([typeof(string)])!;
+        var bound = GeneratedReflection.ResolveCall(ctor);
+        bound.Should().BeSameAs(plan.GetConstructor(typeof(string)));
+        ((InvokeConstructorModel)bound!.Invoke(null, "bound")!).Text.Should().Be("bound");
+        var model = GeneratedReflection.GetPlan<HiddenModel>()!;
+        var method = typeof(HiddenModel).GetMethod("Echo", [typeof(string)])!;
+        model.ResolveCall(method).Should().BeSameAs(model.GetMethod("Echo", typeof(string)));
+        plan.ResolveCall(method).Should().BeNull();
+        var hidden = typeof(InvokeConstructorModel).GetConstructor(BindingFlags.NonPublic | BindingFlags.Instance, null, [typeof(long)], null)!;
+        GeneratedReflection.ResolveCall(hidden).Should().BeNull();
+        GeneratedReflection.ResolveCall(typeof(object).GetMethod(nameof(ToString))!).Should().BeNull();
+    }
+
+    [Test]
+    public void Wide_positional_invocation_preserves_order_receiver_and_count()
+    {
+        var plan = GeneratedPlans.GetPlan<HiddenModel>()!;
+        Type number = typeof(int);
+        var ctor = plan.GetConstructor(number, number, number, number, number)!;
+        var model = (HiddenModel)ctor.Invoke(null, 1, 2, 3, 4, 5)!;
+        model.Value.Should().Be(54321);
+        var assign = plan.NonPublic.GetMethod("AssignEight", number, number, number, number, number, number, number, number)!;
+        assign.Invoke(model, 1, 2, 3, 4, 5, 6, 7, 8).Should().BeNull();
+        model.Value.Should().Be(87654321);
+        Action tooFew = () => assign.Invoke(model, 1, 2, 3, 4, 5, 6, 7);
+        tooFew.Should().ThrowExactly<TargetParameterCountException>();
+    }
+
+    [Test]
     public void Generic_construction_matches_registered_closed_types_and_clr_argument_order()
     {
         _ = GeneratedPlans.GetPlan<Dictionary<string, int>.KeyCollection>();
@@ -115,6 +237,11 @@ public class CompiledPlanTests
         hidden.GetMethod("Prefix", typeof(string))!.Invoke(null, "x").Should().Be("private:x");
         hidden.GetMember("Value", MemberTypes.Property)!.Setter!(model, 17);
         model.Value.Should().Be(17);
+        var assign = hidden.GetMethod("Assign", typeof(int), typeof(int), typeof(int), typeof(int))!;
+        assign.Invoke(model, 1, 2, 3, 4).Should().BeNull();
+        model.Value.Should().Be(1234);
+        Action wrongArity = () => assign.Invoke(model, 1, 2, 3);
+        wrongArity.Should().Throw<TargetParameterCountException>();
         plan.GetMember("Value", MemberTypes.Property)!.Setter.Should().BeNull();
         plan.GetConstructor(typeof(int)).Should().BeNull();
     }

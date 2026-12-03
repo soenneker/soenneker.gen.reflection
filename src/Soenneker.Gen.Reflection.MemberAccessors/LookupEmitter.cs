@@ -37,6 +37,8 @@ internal static class LookupEmitter
             output.AppendLine($"                if ({Parameters(constructors[i].Parameters)}) return ConstructorsTable.Items[{i}];");
         output.AppendLine("                return null; }");
 
+        EmitConstructorQueries(output, constructors);
+
         // Each candidate participates only in the overload for its own arity.
         // These branches compare the caller's Type arguments directly without building a signature array.
         var names = new[] { "first", "second", "third", "fourth" };
@@ -64,6 +66,33 @@ internal static class LookupEmitter
         }
     }
 
+    private static void EmitConstructorQueries(StringBuilder output, List<IMethodSymbol> constructors)
+    {
+        var signatures = constructors.Select(c => c.Parameters.Select(p =>
+            p.RefKind == RefKind.None && p.Type is INamedTypeSymbol { IsGenericType: true } named
+                ? TypeOf(named.ConstructUnboundGenericType()) : null).ToArray()).ToArray();
+
+        output.AppendLine("            public override GeneratedCall? GetConstructorByGenericParameter(Type definition) {");
+        var seen = new HashSet<string>();
+        for (int i = 0; i < signatures.Length; i++)
+            if (signatures[i].Length == 1 && signatures[i][0] is { } definition && seen.Add(definition))
+                output.AppendLine($"                if (object.ReferenceEquals(definition, {definition})) return ConstructorsTable.Items[{i}];");
+        output.AppendLine("                return null; }");
+
+        output.AppendLine("            public override GeneratedCall? GetFirstConstructorWithoutGenericParameter(Type definition) {");
+        if (signatures.Length != 0)
+        {
+            // Only definitions present on the first constructor can affect the result.
+            foreach (var excluded in signatures[0].OfType<string>().Distinct())
+            {
+                int next = System.Array.FindIndex(signatures, signature => !signature.Contains(excluded));
+                string result = next < 0 ? "null" : $"ConstructorsTable.Items[{next}]";
+                output.AppendLine($"                if (object.ReferenceEquals(definition, {excluded})) return {result};");
+            }
+        }
+        output.AppendLine(signatures.Length == 0 ? "                return null; }" : "                return ConstructorsTable.Items[0]; }");
+    }
+
     private static void EmitNamed(StringBuilder output, string signature, string collection, IEnumerable<(string Name, int Index, string Condition)> entries)
     {
         output.AppendLine($"            public override {signature} {{");
@@ -83,7 +112,7 @@ internal static class LookupEmitter
     private static string Parameters(IEnumerable<IParameterSymbol> parameters) =>
         Types("parameterTypes", parameters.Select(ParameterType));
 
-    private static string ParameterType(IParameterSymbol parameter) =>
+    internal static string ParameterType(IParameterSymbol parameter) =>
         TypeOf(parameter.Type) + (parameter.RefKind == RefKind.None ? "" : ".MakeByRefType()");
 
     private static string Types(string array, IEnumerable<string> types)

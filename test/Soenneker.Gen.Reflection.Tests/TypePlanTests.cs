@@ -53,13 +53,14 @@ public class TypePlanTests
     [Test]
     public void Nested_collection_element_is_discovered_and_boxed_struct_mutations_persist()
     {
+        Func<Type, GeneratedTypePlan?> findRegistered = GeneratedReflection.GetPlan;
         Type runtimeType = typeof(PlanChild);
-        var plan = GeneratedReflection.GetPlan(runtimeType)!;
+        var plan = findRegistered(runtimeType)!;
         object boxed = new PlanChild();
         plan.GetMember("Value", MemberTypes.Field)!.Setter!(boxed, 8);
         plan.GetMethod("Increment")!.Invoke(boxed);
         ((PlanChild)boxed).Value.Should().Be(9);
         Type unknown = typeof(Random);
-        GeneratedReflection.GetPlan(unknown).Should().BeNull();
+        findRegistered(unknown).Should().BeNull();
     }
 }

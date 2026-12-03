@@ -8,6 +8,23 @@ namespace Soenneker.Gen.Reflection.Tests;
 public class PropertySelectionTests
 {
     [Test]
+    public void Named_lookups_can_succeed_when_an_unrelated_member_cannot_be_represented()
+    {
+        var plan = GeneratedPlans.GetPlan<NamedLookupModel>()!;
+        const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance;
+        plan.TryGetProperties(flags, out _).Should().BeFalse();
+        plan.TryGetProperty("Value", flags, out var property).Should().BeTrue();
+        property!.Value.Member!.Getter!(new NamedLookupModel()).Should().Be(5);
+        plan.TryGetProperty("Other", flags, out var other).Should().BeTrue();
+        other.Should().BeNull();
+        plan.TryGetProperty("Span", flags, out _).Should().BeFalse();
+        plan.TryGetPropertyType("Span", flags, out var span).Should().BeTrue();
+        span.Should().Be(typeof(ReadOnlySpan<int>));
+        plan.TryGetProperty("Value", BindingFlags.Public | BindingFlags.Static, out property).Should().BeTrue();
+        property.Should().BeNull();
+    }
+
+    [Test]
     public void All_masks_match_reflection_on_a_closed_generic_hierarchy()
     {
         foreach (var plan in new[] { GeneratedPlans.GetPlan<PropertySelectionModel>()!, GeneratedPlans.GetPlan<PropertySelectionLeaf>()! })

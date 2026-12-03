@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
 using System.Reflection;
 using AwesomeAssertions;
 
@@ -20,8 +21,24 @@ public class ParameterMetadataTests
         }
     }
 
+    [Test]
+    public void Constructor_queries_preserve_table_order_and_distinguish_byref_parameters()
+    {
+        var plan = GeneratedPlans.GetPlan<ConstructorQueryModel>()!;
+        plan.HasCompletePublicConstructors.Should().BeTrue();
+        plan.HasCompleteInstanceConstructors.Should().BeFalse();
+        plan.GetConstructorByGenericParameter(typeof(IEnumerable<>)).Should().BeSameAs(plan.GetConstructor(typeof(IEnumerable<int>)));
+        plan.GetConstructorByGenericParameter(typeof(List<>)).Should().BeNull();
+        plan.GetConstructorByGenericParameter(typeof(IDictionary<,>)).Should().BeNull();
+        plan.GetFirstConstructorWithoutGenericParameter(typeof(Func<>)).Should().BeSameAs(plan.GetConstructor(typeof(List<int>).MakeByRefType()));
+        plan.GetFirstConstructorWithoutGenericParameter(typeof(IEnumerable<>)).Should().BeSameAs(plan.Constructors[0]);
+        plan.GetFirstConstructorWithoutGenericParameter(typeof(List<>))!.HasByRefParameters.Should().BeTrue();
+        GeneratedPlans.GetPlan<ParameterModel>()!.HasCompleteInstanceConstructors.Should().BeTrue();
+    }
+
     private static void Compare(GeneratedCall call, MethodBase member)
     {
+        call.HasByRefParameters.Should().Be(member.GetParameters().Any(p => p.ParameterType.IsByRef));
         foreach (ParameterInfo parameter in member.GetParameters())
         {
             var actual = call.GetParameter(parameter.Position);

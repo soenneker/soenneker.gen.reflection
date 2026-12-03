@@ -10,14 +10,14 @@ namespace Soenneker.Gen.Reflection.Emitters;
 
 internal static class PropertyViewEmitter
 {
-    internal static string Emit(List<(ITypeSymbol Type, int Index)> entries, Dictionary<ISymbol, string> accessors)
+    internal static string Emit(List<(ITypeSymbol Type, int Index)> entries, Dictionary<ISymbol, string> accessors, Compilation compilation)
     {
         var output = new StringBuilder();
         foreach (var entry in entries)
         {
             if (entry.Type is not INamedTypeSymbol type || type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
                 continue;
-            var members = new List<(BindingFlags Required, bool Inherited, string? Access)>();
+            var members = new List<(BindingFlags Required, bool Inherited, string? Access, string? Name, string? ValueType)>();
             var seen = new Dictionary<string, List<IPropertySymbol>>(System.StringComparer.Ordinal);
             bool incompleteDerivedMetadata = false;
             for (var owner = type; owner != null && owner.SpecialType != SpecialType.System_Object; owner = owner.BaseType)
@@ -49,19 +49,21 @@ internal static class PropertyViewEmitter
                     if (hiddenBy == null && !incompleteDerivedMetadata && accessors.TryGetValue(property, out var accessor))
                         descriptor = $"new GeneratedProperty({accessor})";
                     Add(property.DeclaredAccessibility == Accessibility.Public ? BindingFlags.Public : BindingFlags.NonPublic,
-                        property.IsStatic ? BindingFlags.Static : BindingFlags.Instance, descriptor);
+                        property.IsStatic ? BindingFlags.Static : BindingFlags.Instance, descriptor, property.MetadataName,
+                        !incompleteDerivedMetadata && hiddenBy == null && property.RefKind == RefKind.None && ReflectionSymbols.CanName(property.Type, compilation) ? TypePlanEmitter.Name(property.Type) : null);
                 }
                 // Unimported declarations can hide properties on more distant bases.
                 incompleteDerivedMetadata |= partial || reference;
 
-                void Add(BindingFlags visibility, BindingFlags scope, string? descriptor)
+                void Add(BindingFlags visibility, BindingFlags scope, string? descriptor, string? name = null, string? valueType = null)
                 {
                     var required = scope | visibility;
                     if (inherited && scope == BindingFlags.Static)
                         required |= BindingFlags.FlattenHierarchy;
-                    members.Add((required, inherited, descriptor));
+                    members.Add((required, inherited, descriptor, name, valueType));
                 }
             }
+            BindingViewEmitter.EmitNamed(output, entry.Index, "Property", members);
             BindingViewEmitter.Emit(output, $"PropertyViews{entry.Index}", "GeneratedProperty", members);
         }
         return output.ToString();

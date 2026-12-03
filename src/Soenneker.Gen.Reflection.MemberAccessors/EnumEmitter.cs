@@ -11,9 +11,7 @@ internal static class EnumEmitter
     internal static void Emit(StringBuilder output, INamedTypeSymbol type)
     {
         string owner = TypePlanEmitter.Name(type);
-        var fields = type.GetMembers().OfType<IFieldSymbol>().Where(f => f.HasConstantValue)
-            .Select(f => (Name: SymbolDisplay.FormatLiteral(f.Name, true), Bits: Bits(f.ConstantValue!)))
-            .OrderBy(f => f.Bits).ToArray();
+        var fields = Constants(type);
         string Value(ulong bits) => $"unchecked(({owner}){bits}UL)";
         string names = string.Join(", ", fields.Select(f => f.Name));
         string values = string.Join(", ", fields.Select(f => Value(f.Bits)));
@@ -27,5 +25,10 @@ internal static class EnumEmitter
             $"static name => name switch {{ {byName}_ => -1 }}, static value => value switch {{ {byValue}_ => -1 }})");
     }
 
-    private static ulong Bits(object value) => value is ulong n ? n : unchecked((ulong)Convert.ToInt64(value));
+    internal static (string Name, ulong Bits)[] Constants(INamedTypeSymbol type) =>
+        type.GetMembers().OfType<IFieldSymbol>().Where(f => f.HasConstantValue)
+            .Select(f => (Name: SymbolDisplay.FormatLiteral(f.Name, true), Bits: Bits(f.ConstantValue!)))
+            .OrderBy(f => f.Bits).ToArray();
+
+    internal static ulong Bits(object value) => value is ulong n ? n : unchecked((ulong)Convert.ToInt64(value));
 }

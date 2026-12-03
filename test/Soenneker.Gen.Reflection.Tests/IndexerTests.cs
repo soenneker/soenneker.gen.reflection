@@ -8,6 +8,19 @@ namespace Soenneker.Gen.Reflection.Tests;
 public class IndexerTests
 {
     [Test]
+    public void Binds_instance_and_static_property_methods()
+    {
+        var plan = GeneratedReflection.GetPlan<PropertyAccessProbe>()!;
+        var number = typeof(PropertyAccessProbe).GetProperty(nameof(PropertyAccessProbe.Number))!;
+        var model = new PropertyAccessProbe();
+        plan.ResolveCall(number.SetMethod!)!.Invoke(model, 37);
+        plan.ResolveCall(number.GetMethod!)!.Invoke(model).Should().Be(37);
+        var text = typeof(PropertyAccessProbe).GetProperty(nameof(PropertyAccessProbe.Text))!;
+        var getter = plan.ResolveCall(text.GetMethod!)!.GetDelegate<Func<string?>>()!;
+        getter().Should().Be(PropertyAccessProbe.Text);
+    }
+
+    [Test]
     public void Write_only_indexer_updates_a_boxed_struct()
     {
         var plan = GeneratedReflection.GetPlan<IndexedStruct>()!;
@@ -29,6 +42,9 @@ public class IndexerTests
         plan.HasCompleteInstanceAccessors.Should().BeFalse();
         var model = new IndexerTestModel();
         var cell = plan.GetIndexer("Cell", typeof(int), typeof(int))!;
+        var descriptor = typeof(IndexerTestModel).GetProperty("Cell", new[] { typeof(int), typeof(int) })!;
+        plan.ResolveCall(descriptor.GetMethod!).Should().BeSameAs(cell.Getter);
+        plan.ResolveCall(descriptor.SetMethod!).Should().BeSameAs(cell.Setter);
         cell.Setter!.Invoke(model, 2, 3, 19);
         cell.Getter!.Invoke(model, 2, 3).Should().Be(19);
         typeof(IndexerTestModel).GetProperty("Cell", new[] { typeof(int), typeof(int) })!.GetValue(model, new object[] { 2, 3 }).Should().Be(19);

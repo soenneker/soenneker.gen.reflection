@@ -7,6 +7,20 @@ namespace Soenneker.Gen.Reflection.Tests;
 public class GeneratedMemberAccessorsTests
 {
     [Test]
+    public void Resolved_checked_setter_follows_the_selected_public_or_nonpublic_accessor()
+    {
+        var model = new HiddenModel(1, 0, 0, 0, 0);
+        var property = typeof(HiddenModel).GetProperty(nameof(model.Value))!;
+        GeneratedMemberAccessors.ResolveWithCheckedSetter(property).CheckedSetter.Should().BeNull();
+        var access = GeneratedMemberAccessors.ResolveWithCheckedSetter(property, includeNonPublic: true);
+        access.CheckedSetter!(model, 7).Should().BeTrue();
+        access.CheckedSetter(model, 1L).Should().BeFalse();
+        access.Getter!(model).Should().Be(7);
+        var indexer = typeof(MutablePropertyStruct).GetProperty("Item")!;
+        GeneratedMemberAccessors.ResolveWithCheckedSetter(indexer).CheckedSetter.Should().BeNull();
+    }
+
+    [Test]
     public void Resolve_preserves_member_kind_and_write_accessibility()
     {
         var model = new FastAccessModel();

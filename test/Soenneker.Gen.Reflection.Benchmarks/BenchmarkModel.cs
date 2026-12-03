@@ -2,6 +2,8 @@ public class BenchmarkModel
 {
     public int Unobserved { get; set; } = 7;
     public int Field = 42;
+    public int AddValue(int add) => P31 + add;
+    public int AddValue(string add) => P31 + add.Length;
     public int ReadValue() => P31;
     public int P0 { get; set; }
     public int P1 { get; set; }

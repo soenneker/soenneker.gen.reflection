@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Reflection;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -11,6 +12,7 @@ internal static class ParameterMetadataEmitter
 {
     internal static void AddProviders(List<string> initializers, IMethodSymbol method)
     {
+        initializers.Add("HasByRefParameters = " + (method.Parameters.Any(p => p.RefKind != RefKind.None) ? "true" : "false"));
         var flags = new List<string>();
         var defaults = new List<string>();
         var definitions = new List<string>();

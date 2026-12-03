@@ -1,9 +1,11 @@
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace Soenneker.Gen.Reflection.Emitters;
 
@@ -21,7 +23,7 @@ public sealed class MemberAccessorsGenerator : IIncrementalGenerator
                 internal static partial class GeneratedPlans
                 {
                     internal static GeneratedTypePlan? GetPlan<[GenerateMemberAccessors] T>() => GetPlan(typeof(T));
-                    internal static partial GeneratedTypePlan? GetPlan(global::System.Type type);
+                    internal static partial GeneratedTypePlan? GetPlan([GenerateMemberAccessors] global::System.Type type);
                     internal static partial global::System.Type? GetClosedType(global::System.Type definition, params global::System.ReadOnlySpan<global::System.Type> arguments);
                     internal static global::System.Collections.Generic.IReadOnlyList<global::System.Type> GetImplementations<T>() => GetImplementations(typeof(T));
                     internal static partial global::System.Collections.Generic.IReadOnlyList<global::System.Type> GetImplementations(global::System.Type contract);
@@ -41,7 +43,7 @@ public sealed class MemberAccessorsGenerator : IIncrementalGenerator
                     _ => default
                 };
                 if (parameters.IsDefaultOrEmpty)
-                    return default(System.Collections.Immutable.ImmutableArray<ITypeSymbol>);
+                    return (Models: ImmutableArray<ITypeSymbol>.Empty, Owner: (INamedTypeSymbol?)null);
 
                 var models = System.Collections.Immutable.ImmutableArray.CreateBuilder<ITypeSymbol>();
                 for (int i = 0; i < parameters.Length && i < name.TypeArgumentList.Arguments.Count; i++)
@@ -50,52 +52,45 @@ public sealed class MemberAccessorsGenerator : IIncrementalGenerator
                         ctx.SemanticModel.GetTypeInfo(name.TypeArgumentList.Arguments[i], ct).Type is ITypeSymbol model)
                         models.Add(model);
                 }
-                return models.ToImmutable();
-            }).Where(static items => !items.IsDefaultOrEmpty);
+                var owner = symbol as INamedTypeSymbol;
+                return (Models: models.ToImmutable(), Owner: owner is { IsUnboundGenericType: false } && !owner.DeclaringSyntaxReferences.IsEmpty ? owner : null);
+            }).Where(static items => !items.Models.IsEmpty || items.Owner != null);
 
-        var literals = context.SyntaxProvider.CreateSyntaxProvider(
-            static (node, _) => node is TypeOfExpressionSyntax { Parent: ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax } },
+        var runtimeRequests = context.SyntaxProvider.CreateSyntaxProvider(
+            static (node, _) => node is InvocationExpressionSyntax { Expression: SimpleNameSyntax name } && name.Identifier.ValueText.StartsWith("Resolve", System.StringComparison.Ordinal) ||
+                node is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } && access.Name.Identifier.ValueText.StartsWith("Resolve", System.StringComparison.Ordinal),
             static (ctx, ct) =>
             {
-                var literal = (TypeOfExpressionSyntax)ctx.Node;
-                var invocation = (InvocationExpressionSyntax)literal.Parent!.Parent!.Parent!;
-                return ctx.SemanticModel.GetSymbolInfo(invocation, ct).Symbol is IMethodSymbol { Name: "GetPlan" } method &&
-                       method.ContainingType.ToDisplayString() is "Soenneker.Gen.Reflection.GeneratedReflection" or "Soenneker.Gen.Reflection.GeneratedPlans"
-                    ? ctx.SemanticModel.GetTypeInfo(literal.Type, ct).Type : null;
-            }).Where(static type => type != null);
+                if (ctx.SemanticModel.GetSymbolInfo(ctx.Node, ct).Symbol is not IMethodSymbol method)
+                    return ImmutableArray<ISymbol>.Empty;
+                if (method.Name is "ResolveStaticGetter" or "ResolveInstanceGetter" or "ResolveSetter" or "ResolveFieldGetter" or "ResolveFieldSetter" or "ResolveCall" or "ResolveGenericCall" &&
+                    method.ContainingType.ToDisplayString() == "Soenneker.Gen.Reflection.GeneratedReflection" &&
+                    ctx.SemanticModel.GetOperation(ctx.Node, ct) is IInvocationOperation resolver)
+                {
+                    var descriptor = resolver.Arguments.First(a => a.Parameter?.Ordinal == 0).Value;
+                    return MemberDescriptorDiscovery.Find(descriptor, ctx.SemanticModel, ct, method.Name == "ResolveGenericCall"
+                        ? GenericLookupDiscovery.ObservedArguments(resolver.Arguments.First(a => a.Parameter?.Ordinal == 1).Value, ctx.SemanticModel.Compilation, ct) : null);
+                }
+
+                if (method.Name == "ResolveWithCheckedSetter" && method.ContainingType.ToDisplayString() == "Soenneker.Gen.Reflection.GeneratedMemberAccessors" &&
+                    ctx.SemanticModel.GetOperation(ctx.Node, ct) is IInvocationOperation access)
+                    return MemberDescriptorDiscovery.Find(access.Arguments.First(a => a.Parameter?.Ordinal == 0).Value, ctx.SemanticModel, ct, null);
+
+                return ImmutableArray<ISymbol>.Empty;
+            }).Where(static types => !types.IsEmpty);
 
         // Explicit type arguments also cover method groups. Inferred calls have no GenericName node.
         var closedMethods = context.SyntaxProvider.CreateSyntaxProvider(
             static (node, _) => node is GenericNameSyntax ||
                 node is InvocationExpressionSyntax { Expression: IdentifierNameSyntax or MemberAccessExpressionSyntax { Name: IdentifierNameSyntax } },
             static (ctx, ct) => ctx.SemanticModel.GetSymbolInfo(ctx.Node, ct).Symbol is
-                IMethodSymbol { IsGenericMethod: true, MethodKind: MethodKind.Ordinary } method ? method : null)
+                IMethodSymbol { IsGenericMethod: true, MethodKind: MethodKind.Ordinary or MethodKind.LocalFunction } method ? method : null)
             .Where(static method => method != null);
+        GenericDispatchInterceptors.Register(context, calls.Where(static site => site.Owner != null)
+            .Select(static (site, _) => (ISymbol)site.Owner!).Collect(), closedMethods.Collect());
         var bridges = context.SyntaxProvider.CreateSyntaxProvider(
-            static (node, _) => node is InvocationExpressionSyntax { ArgumentList.Arguments.Count: 1 } call &&
-                call.ArgumentList.Arguments[0].Expression is TypeOfExpressionSyntax,
-            static (ctx, ct) =>
-            {
-                var call = (InvocationExpressionSyntax)ctx.Node;
-                if (ctx.SemanticModel.GetSymbolInfo(call, ct).Symbol is not IMethodSymbol { IsGenericMethod: false } target ||
-                    !IsDispatch(target) || target.Parameters.Length != 1 ||
-                    target.Parameters[0].Type.ToDisplayString() != "System.Type")
-                    return null;
-                var literal = (TypeOfExpressionSyntax)call.ArgumentList.Arguments[0].Expression;
-                if (ctx.SemanticModel.GetTypeInfo(literal.Type, ct).Type is not { } argument || argument.IsRefLikeType ||
-                    argument is INamedTypeSymbol { IsStatic: true } || argument.SpecialType == SpecialType.System_Void ||
-                    !ReflectionSymbols.CanName(argument, ctx.SemanticModel.Compilation))
-                    return null;
-                var peer = target.ContainingType.GetMembers(target.Name).OfType<IMethodSymbol>().FirstOrDefault(m =>
-                    IsDispatch(m) && m.Arity == 1 && m.Parameters.IsEmpty && m.IsStatic == target.IsStatic &&
-                    m.DeclaredAccessibility == Accessibility.Public);
-                if (peer == null)
-                    return null;
-                var t = peer.TypeParameters[0];
-                return t.ConstraintTypes.IsEmpty && !t.HasConstructorConstraint && !t.HasValueTypeConstraint &&
-                       !t.HasReferenceTypeConstraint && !t.HasNotNullConstraint && !t.HasUnmanagedTypeConstraint
-                    ? peer.Construct(argument) : null;
-            }).Where(static method => method != null);
+            static (node, _) => node is InvocationExpressionSyntax { ArgumentList.Arguments.Count: 1 },
+            static (ctx, ct) => GenericBridgeDiscovery.Resolve(ctx, ct)).Where(static methods => !methods.IsDefaultOrEmpty);
         var catalogs = context.SyntaxProvider.CreateSyntaxProvider(
             static (node, _) => node is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "GetImplementations" } or SimpleNameSyntax { Identifier.ValueText: "GetImplementations" } },
             static (ctx, ct) =>
@@ -109,15 +104,23 @@ public sealed class MemberAccessorsGenerator : IIncrementalGenerator
                 return call.ArgumentList.Arguments.FirstOrDefault()?.Expression is TypeOfExpressionSyntax literal
                     ? ctx.SemanticModel.GetTypeInfo(literal.Type, ct).Type as INamedTypeSymbol : null;
             }).Where(static type => type != null);
-        var source = context.CompilationProvider.Combine(catalogs.Collect()).Combine(calls.Collect().Combine(literals.Collect()).Combine(closedMethods.Collect().Combine(bridges.Collect()))).Select(static (input, ct) =>
+        var lookups = context.SyntaxProvider.CreateSyntaxProvider(
+            static (node, _) => node is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "GetGenericMethod" or "TryInvokeGeneric" }
+                or IdentifierNameSyntax { Identifier.ValueText: "GetGenericMethod" or "TryInvokeGeneric" } },
+            static (ctx, ct) => GenericLookupDiscovery.Resolve(ctx, ct)).Where(static method => method != null);
+        var requestedModels = calls.Collect().Combine(RuntimeModelDiscovery.Create(context))
+            .Select(static (input, _) => (Models: input.Left.SelectMany(site => site.Models).Concat(input.Right).ToImmutableArray(), Owners: input.Left.Select(site => site.Owner).OfType<ISymbol>().ToImmutableArray()));
+        var source = context.CompilationProvider.Combine(catalogs.Collect()).Combine(requestedModels.Combine(runtimeRequests.Collect()).Combine(closedMethods.Collect().Combine(bridges.Collect()))).Combine(lookups.Collect()).Select(static (combined, ct) =>
         {
+            var (input, requestedMethods) = combined;
             var compilation = (CSharpCompilation)input.Left.Left;
             var contracts = input.Left.Right.OfType<INamedTypeSymbol>().ToList();
             var attributeType = compilation.GetTypeByMetadataName(AttributeName);
             if (attributeType == null)
                 return null;
-            var models = input.Right.Left.Left.SelectMany(items => items).ToList();
-            models.AddRange(input.Right.Left.Right.OfType<ITypeSymbol>());
+            var models = input.Right.Left.Left.Models.ToList();
+            var runtimeSymbols = input.Right.Left.Right.SelectMany(items => items).ToArray();
+            models.AddRange(runtimeSymbols.OfType<ITypeSymbol>());
             foreach (var attribute in compilation.Assembly.GetAttributes())
             {
                 if (attribute.AttributeClass?.ToDisplayString() == "Soenneker.Gen.Reflection.GenerateTypeCatalogAttribute" &&
@@ -128,7 +131,16 @@ public sealed class MemberAccessorsGenerator : IIncrementalGenerator
                     models.Add(model);
             }
 
-            var concrete = input.Right.Right.Left.Concat(input.Right.Right.Right).OfType<IMethodSymbol>().Distinct<IMethodSymbol>(SymbolEqualityComparer.Default).ToArray();
+            models.AddRange(RuntimeModelDiscovery.Specializations(models, input.Right.Left.Left.Owners.Concat(input.Right.Right.Left.OfType<ISymbol>()), compilation, ct));
+
+            var peers = input.Right.Right.Right.SelectMany(methods => methods).Distinct<IMethodSymbol>(SymbolEqualityComparer.Default);
+            var registered = models.OfType<ITypeSymbol>().Distinct<ITypeSymbol>(SymbolEqualityComparer.Default)
+                .Where(t => DispatchArgument(t, compilation)).ToArray();
+            models.AddRange(requestedMethods.OfType<IMethodSymbol>().Select(m => m.ContainingType));
+            var bridged = peers.SelectMany(peer => SymbolEqualityComparer.Default.Equals(peer, peer.ConstructedFrom)
+                ? registered.Where(t => GenericConstraints.Accepts(peer.TypeParameters[0], t, compilation)).Select(t => peer.Construct(t)) : new[] { peer });
+            var concrete = input.Right.Right.Left.OfType<IMethodSymbol>().Where(m => m.MethodKind == MethodKind.Ordinary).Concat(bridged).Concat(requestedMethods.OfType<IMethodSymbol>()).Concat(runtimeSymbols.OfType<IMethodSymbol>())
+                .Distinct<IMethodSymbol>(SymbolEqualityComparer.Default).ToArray();
             foreach (var method in concrete)
             {
                 if (IsDispatch(method) && method.TypeArguments.All(t => ReflectionSymbols.CanName(t, compilation)))
@@ -140,6 +152,9 @@ public sealed class MemberAccessorsGenerator : IIncrementalGenerator
             var observed = concrete
                 .ToLookup(m => m.ContainingType, SymbolEqualityComparer.Default);
 
+            var coreLibrary = compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly;
+            var collectionsLibrary = compilation.GetTypeByMetadataName("System.Collections.Generic.List`1")?.ContainingAssembly;
+
             var entries = new List<(ITypeSymbol Type, int Index)>();
             var completeTypes = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
             var memberAccess = new Dictionary<ISymbol, string>(SymbolEqualityComparer.Default);
@@ -149,11 +164,35 @@ public sealed class MemberAccessorsGenerator : IIncrementalGenerator
             var seen = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
             var expanded = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
             var path = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
-            string catalog = CatalogEmitter.Emit(contracts, compilation, Visit);
-            foreach (var model in models)
-                Visit(model);
+            // Expand explicit roots before incidental dispatch types so member discovery is independent of visit order.
+            foreach (var root in registered)
+                VisitRoot(root);
 
-            void Visit(ITypeSymbol candidate)
+            string catalog = CatalogEmitter.Emit(contracts, compilation, candidate => Visit(candidate, compilation.Assembly));
+            foreach (var model in models)
+                Visit(model, compilation.Assembly);
+
+            void VisitRoot(ITypeSymbol root)
+            {
+                if (root is IArrayTypeSymbol array) VisitRootArgument(array.ElementType);
+                if (root is INamedTypeSymbol named)
+                    foreach (var argument in ShapeEmitter.GenericArguments(named))
+                        VisitRootArgument(argument);
+                Visit(root, root.ContainingAssembly);
+            }
+
+            void VisitRootArgument(ITypeSymbol argument)
+            {
+                if (argument is IArrayTypeSymbol || argument is INamedTypeSymbol named &&
+                    (named.IsGenericType || IsModelAssembly(named.ContainingAssembly)))
+                    VisitRoot(argument);
+            }
+
+            bool IsModelAssembly(IAssemblySymbol assembly) =>
+                !SymbolEqualityComparer.Default.Equals(assembly, coreLibrary) &&
+                !SymbolEqualityComparer.Default.Equals(assembly, collectionsLibrary);
+
+            void Visit(ITypeSymbol candidate, IAssemblySymbol? graphAssembly)
             {
                 if (!ReflectionSymbols.CanName(candidate, compilation))
                     return;
@@ -163,15 +202,15 @@ public sealed class MemberAccessorsGenerator : IIncrementalGenerator
                     {
                         entries.Add((array, seen.Count));
                         ShapeEmitter.EmitShapeOnly(methods, array, compilation, seen.Count);
-                        VisitValue(array.ElementType);
                     }
+                    VisitValue(array.ElementType, graphAssembly);
                     return;
                 }
                 if (candidate is INamedTypeSymbol named)
-                    VisitNamed(named);
+                    VisitNamed(named, graphAssembly);
             }
 
-            void VisitNamed(INamedTypeSymbol model)
+            void VisitNamed(INamedTypeSymbol model, IAssemblySymbol? graphAssembly)
             {
                 ct.ThrowIfCancellationRequested();
                 model = model.TupleUnderlyingType ?? model;
@@ -189,7 +228,7 @@ public sealed class MemberAccessorsGenerator : IIncrementalGenerator
                         else if (TypePlanEmitter.Emit(methods, type, compilation, seen.Count, observed[type], attributes, memberAccess))
                             completeTypes.Add(type);
                     }
-                    if (!type.Locations.Any(l => l.IsInSource) || !expanded.Add(type))
+                    if (!InGraph(type, graphAssembly) || !expanded.Add(type))
                         continue;
                     foreach (var member in type.GetMembers())
                     {
@@ -197,26 +236,34 @@ public sealed class MemberAccessorsGenerator : IIncrementalGenerator
                             continue;
                         if (member is IPropertySymbol property)
                         {
-                            VisitValue(property.Type);
+                            VisitValue(property.Type, type.ContainingAssembly);
                             foreach (var parameter in property.Parameters)
-                                VisitValue(parameter.Type);
+                                VisitValue(parameter.Type, type.ContainingAssembly);
                         }
                         else if (member is IFieldSymbol field)
-                            VisitValue(field.Type);
+                            VisitValue(field.Type, type.ContainingAssembly);
+                        else if (member is IMethodSymbol { MethodKind: MethodKind.Constructor } ctor)
+                            foreach (var parameter in ctor.Parameters)
+                                VisitValue(parameter.Type, type.ContainingAssembly);
                     }
                 }
                 path.Remove(model.OriginalDefinition);
             }
 
-            void VisitValue(ITypeSymbol value)
+            bool InGraph(INamedTypeSymbol type, IAssemblySymbol? graphAssembly) =>
+                SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, compilation.Assembly) ||
+                SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, graphAssembly) && IsModelAssembly(type.ContainingAssembly);
+
+            void VisitValue(ITypeSymbol value, IAssemblySymbol? graphAssembly)
             {
-                if (value is IArrayTypeSymbol array) Visit(array);
+                if (value is IArrayTypeSymbol array) Visit(array, graphAssembly);
                 if (value is not INamedTypeSymbol named)
                     return;
-                foreach (var argument in named.TypeArguments)
-                    VisitValue(argument);
-                if (named.Locations.Any(l => l.IsInSource) || named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
-                    Visit(named);
+                for (var enclosing = named; enclosing != null; enclosing = enclosing.ContainingType)
+                    foreach (var argument in enclosing.TypeArguments)
+                        VisitValue(argument, graphAssembly);
+                if (InGraph(named, graphAssembly) || named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
+                    Visit(named, graphAssembly);
             }
 
             foreach (var entry in entries)
@@ -229,11 +276,11 @@ public sealed class MemberAccessorsGenerator : IIncrementalGenerator
                 tables.AppendLine($"        private const bool CompleteHierarchy{entry.Index} = {(complete ? "true" : "false")};");
             }
 
-            string registration = entries.Count == 0 ? "" : """
-                        private static readonly Func<Type, bool, GeneratedTypePlan?> Provider = Resolve;
-                        [global::System.Runtime.CompilerServices.ModuleInitializer]
-                        internal static void Register() => GeneratedReflection.RegisterProvider(Provider);
-                """;
+            string registrationCheck = entries.Count == 0 ? """
+                            bool needed = false;
+                            EnableObservedRegistration(ref needed);
+                            if (!needed && invokers == null) return;
+                """ : "";
             return $$"""
                 // <auto-generated/>
                 #nullable enable
@@ -243,7 +290,25 @@ public sealed class MemberAccessorsGenerator : IIncrementalGenerator
                 {
                     internal static partial class GeneratedPlans
                     {
-                {{registration}}
+                        private static class ProviderDelegates
+                        {
+                            internal static readonly Func<Type, bool, GeneratedTypePlan?> Plans = Resolve;
+                            internal static readonly Func<Type, Type[], Type?> ClosedTypes = static (definition, arguments) => GetClosedType(definition, arguments);
+                        }
+
+                        internal static Type? FindOtherClosedType(Type definition, Type[] arguments) =>
+                            GeneratedReflection.GetClosedTypeFromOtherProviders(definition, arguments, ProviderDelegates.ClosedTypes);
+
+                        static partial void GetDelegateInvokers(ref Func<Type, GeneratedDelegateInvoker?>? invokers);
+                        static partial void EnableObservedRegistration(ref bool needed);
+                        [global::System.Runtime.CompilerServices.ModuleInitializer]
+                        internal static void Register()
+                        {
+                            Func<Type, GeneratedDelegateInvoker?>? invokers = null;
+                            GetDelegateInvokers(ref invokers);
+                {{registrationCheck}}
+                            GeneratedReflection.RegisterProvider(ProviderDelegates.Plans, ProviderDelegates.ClosedTypes, invokers, typeof(GeneratedPlans).Assembly);
+                        }
 
                         internal static partial GeneratedTypePlan? GetPlan(Type type) => Resolve(type, false);
                         private static GeneratedTypePlan? Resolve(Type type, bool declaredOnly)
@@ -252,8 +317,9 @@ public sealed class MemberAccessorsGenerator : IIncrementalGenerator
                             return null;
                         }
                 {{methods}}
-                {{FieldViewEmitter.Emit(entries, memberAccess)}}
-                {{PropertyViewEmitter.Emit(entries, memberAccess)}}
+                {{MethodNameQueryEmitter.Emit(entries, memberAccess, compilation)}}
+                {{FieldViewEmitter.Emit(entries, memberAccess, compilation)}}
+                {{PropertyViewEmitter.Emit(entries, memberAccess, compilation)}}
                 {{tables}}
                 {{catalog}}
                 {{ClosedTypeEmitter.Emit(entries.Select(e => e.Type))}}
@@ -268,7 +334,12 @@ public sealed class MemberAccessorsGenerator : IIncrementalGenerator
         });
     }
 
-    private static bool IsDispatch(IMethodSymbol method) =>
+    internal static bool DispatchArgument(ITypeSymbol type, Compilation compilation) =>
+        !type.IsRefLikeType && type.SpecialType != SpecialType.System_Void && type is not INamedTypeSymbol { IsStatic: true } &&
+        ReflectionSymbols.CanName(type, compilation) && (type is not INamedTypeSymbol { TypeKind: TypeKind.Interface } contract ||
+            !contract.AllInterfaces.Concat(new[] { contract }).Any(i => i.GetMembers().Any(m => m.IsStatic && m.IsAbstract)));
+
+    internal static bool IsDispatch(IMethodSymbol method) =>
         method.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "Soenneker.Gen.Reflection.GenerateGenericDispatchAttribute");
     private static string Dispatch(List<(ITypeSymbol Type, int Index)> entries, IAssemblySymbol assembly)
     {

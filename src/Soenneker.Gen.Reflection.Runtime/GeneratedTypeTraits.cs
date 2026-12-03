@@ -14,5 +14,6 @@ public enum GeneratedTypeTraits
     Sealed = 32,
     Primitive = 64,
     Array = 128,
-    ConstructedGenericType = 256
+    ConstructedGenericType = 256,
+    Delegate = 512
 }

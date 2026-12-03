@@ -36,7 +36,7 @@ internal static class AttributeInheritance
         _ => null
     };
 
-    private static (bool Inherited, bool Multiple) GetUsage(INamedTypeSymbol type)
+    internal static (bool Inherited, bool Multiple) GetUsage(INamedTypeSymbol type)
     {
         for (var current = type; current != null; current = current.BaseType)
         {

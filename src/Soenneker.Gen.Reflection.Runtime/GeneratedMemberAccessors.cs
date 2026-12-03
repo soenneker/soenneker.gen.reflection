@@ -18,24 +18,59 @@ public static class GeneratedMemberAccessors
         entry.SetTarget(resolver);
     }
 
-    /// <summary>Returns cached delegates for a runtime member. Either delegate may be null when unavailable.</summary>
+    /// <summary>Returns generated delegates for a runtime member. Either delegate may be null when unavailable.</summary>
     public static (Func<object, object?>? Getter, Action<object, object?>? Setter) Resolve(MemberInfo member) =>
         Resolve(member, includeNonPublic: false);
 
     /// <summary>Resolves the available public and, when requested, non-public accessors independently.</summary>
     public static (Func<object, object?>? Getter, Action<object, object?>? Setter) Resolve(MemberInfo member, bool includeNonPublic)
     {
+        var access = ResolveWithCheckedSetter(member, includeNonPublic);
+        return (access.Getter, access.Setter);
+    }
+
+    /// <summary>Resolves the member's generated accessors in one lookup. The checked setter assigns compatible values
+    /// and returns false for incompatible values. It is null for read-only members and legacy resolvers.</summary>
+    public static (Func<object, object?>? Getter, Action<object, object?>? Setter, Func<object?, object?, bool>? CheckedSetter)
+        ResolveWithCheckedSetter(MemberInfo member, bool includeNonPublic = false)
+    {
         if (member.DeclaringType is not { } type) return default;
         var resolvers = Volatile.Read(ref _legacyResolvers);
         if (resolvers != null && resolvers.TryGetValue(type, out var entry) && entry.TryGetTarget(out var resolve))
-            return resolve(member);
-        var plan = GeneratedReflection.GetPlan(type);
-        var data = plan?.GetMember(member.Name, member.MemberType);
-        if (includeNonPublic && (data?.Getter == null || data.Setter == null))
         {
-            var hidden = plan?.NonPublic.GetMember(member.Name, member.MemberType);
-            return (data?.Getter ?? hidden?.Getter, data?.Setter ?? hidden?.Setter);
+            var legacy = resolve(member);
+            return (legacy.Getter, legacy.Setter, null);
         }
-        return (data?.Getter, data?.Setter);
+        var plan = GeneratedReflection.GetPlan(type);
+        if (plan == null) return default;
+        Type valueType;
+        bool isStatic;
+        switch (member)
+        {
+            case FieldInfo field:
+                valueType = field.FieldType;
+                isStatic = field.IsStatic;
+                break;
+            case PropertyInfo property when property.GetIndexParameters().Length == 0 && (property.GetMethod ?? property.SetMethod) is { } accessor:
+                valueType = property.PropertyType;
+                isStatic = accessor.IsStatic;
+                break;
+            default:
+                return default;
+        }
+        var data = plan.GetMember(member.Name, member.MemberType);
+        if (data?.ValueType != valueType || data.IsStatic != isStatic) data = null;
+        var writable = data;
+        var getter = data?.Getter;
+        if (includeNonPublic && (getter == null || data?.Setter == null))
+        {
+            var hidden = plan.NonPublic.GetMember(member.Name, member.MemberType);
+            if (hidden?.ValueType == valueType && hidden.IsStatic == isStatic)
+            {
+                getter ??= hidden.Getter;
+                if (data?.Setter == null) writable = hidden;
+            }
+        }
+        return (getter, writable?.Setter, writable?.CheckedSetter);
     }
 }
