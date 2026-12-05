@@ -33,7 +33,7 @@
         <PackageReference Include="Soenneker.Tests.Benchmark" Version="11.0.273" />
         <PackageReference Include="Soenneker.Utils.Test" Version="11.0.350" />
         <PackageReference Include="Soenneker.Tests.Unit" Version="11.0.1474" />
-        <PackageReference Include="TUnit" Version="1.90.4" />
+        <PackageReference Include="TUnit" Version="1.90.5" />
     </ItemGroup>
 
     <ItemGroup>
