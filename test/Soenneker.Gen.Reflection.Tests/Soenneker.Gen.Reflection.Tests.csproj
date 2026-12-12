@@ -27,7 +27,7 @@
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="Soenneker.Tests.Attributes.Local" Version="11.0.213" />
+        <PackageReference Include="Soenneker.Tests.Attributes.Local" Version="11.0.214" />
         <!-- Test dependencies also bring in the published generator. Use the source projects below. -->
         <PackageReference Include="Soenneker.Gen.Reflection" Version="11.0.70" ExcludeAssets="all" PrivateAssets="all" />
         <PackageReference Include="Soenneker.Tests.Benchmark" Version="11.0.285" />
