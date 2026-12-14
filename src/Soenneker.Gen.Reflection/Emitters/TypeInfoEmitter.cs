@@ -12,6 +12,8 @@ namespace Soenneker.Gen.Reflection.Emitters;
 /// </summary>
 internal static class TypeInfoEmitter
 {
+    private static string Bool(bool value) => value ? "true" : "false";
+
     /// <summary>
     /// Emits a type info class for a specific type symbol
     /// </summary>
@@ -84,22 +86,22 @@ internal static class TypeInfoEmitter
         sb.AppendLine($"    /// <summary>");
         sb.AppendLine($"    /// Gets whether {typeName} is a value type");
         sb.AppendLine($"    /// </summary>");
-        sb.AppendLine($"    public static bool IsValueType => {typeSymbol.IsValueType.ToString().ToLower()};");
+        sb.AppendLine($"    public static bool IsValueType => {Bool(typeSymbol.IsValueType)};");
         sb.AppendLine();
         sb.AppendLine($"    /// <summary>");
         sb.AppendLine($"    /// Gets whether {typeName} is a reference type");
         sb.AppendLine($"    /// </summary>");
-        sb.AppendLine($"    public static bool IsReferenceType => {typeSymbol.IsReferenceType.ToString().ToLower()};");
+        sb.AppendLine($"    public static bool IsReferenceType => {Bool(typeSymbol.IsReferenceType)};");
         sb.AppendLine();
         sb.AppendLine($"    /// <summary>");
         sb.AppendLine($"    /// Gets whether {typeName} is generic");
         sb.AppendLine($"    /// </summary>");
-        sb.AppendLine($"    public static bool IsGenericType => {(typeSymbol is INamedTypeSymbol namedType && namedType.IsGenericType).ToString().ToLower()};");
+        sb.AppendLine($"    public static bool IsGenericType => {Bool((typeSymbol is INamedTypeSymbol namedType && namedType.IsGenericType))};");
         sb.AppendLine();
         sb.AppendLine($"    /// <summary>");
         sb.AppendLine($"    /// Gets whether {typeName} is nullable");
         sb.AppendLine($"    /// </summary>");
-        sb.AppendLine($"    public static bool IsNullable => {Emitter.IsNullableType(typeSymbol).ToString().ToLower()};");
+        sb.AppendLine($"    public static bool IsNullable => {Bool(Emitter.IsNullableType(typeSymbol))};");
         sb.AppendLine();
         
         // For array types, use empty arrays instead of trying to generate field/property/method information
@@ -158,12 +160,12 @@ internal static class TypeInfoEmitter
                 string castType = Emitter.FormatFullyQualified(field.Type);
                 var getter = $"new Func<object, object>(obj => (({declaringType})obj).{field.Name})";
                 string setter = field.IsReadOnly ? "null" : $"new Action<object, object>((obj, value) => (({declaringType})obj).{field.Name} = ({castType})value)";
-                sb.AppendLine($"        new FieldInfoGen(\"{field.Name}\", \"{fieldType}\", {field.IsReadOnly.ToString().ToLower()}, {getter}, {setter}),");
+                sb.AppendLine($"        new FieldInfoGen(\"{field.Name}\", \"{fieldType}\", {Bool(field.IsReadOnly)}, {getter}, {setter}),");
             }
             else
             {
                 // Metadata only for non-public fields to avoid accessibility errors
-                sb.AppendLine($"        new FieldInfoGen(\"{field.Name}\", \"{fieldType}\", {field.IsReadOnly.ToString().ToLower()}),");
+                sb.AppendLine($"        new FieldInfoGen(\"{field.Name}\", \"{fieldType}\", {Bool(field.IsReadOnly)}),");
             }
         }
         
@@ -197,7 +199,8 @@ internal static class TypeInfoEmitter
             string typedGetter = canRead ? $"new Func<{declaringType}, {castType}>(static obj => obj.@{property.Name})" : "null";
             string typedSetter = canWrite && typeSymbol.IsReferenceType ? $"new Action<{declaringType}, {castType}>(static (obj, value) => obj.@{property.Name} = value)" : "null";
             // Provide a richer TypeInfoGen for property type to allow IsGenericType checks
-            sb.AppendLine($"        new PropertyInfoGen(\"{property.Name}\", new TypeInfoGen(\"{propTypeName}\", \"{property.Type.ToDisplayString()}\", \"{property.Type.ToDisplayString()}, {property.ContainingType.ContainingAssembly.Name}\", {property.Type.IsValueType.ToString().ToLower()}, {property.Type.IsReferenceType.ToString().ToLower()}, {(property.Type is INamedTypeSymbol pNamed && pNamed.IsGenericType).ToString().ToLower()}, {Emitter.IsNullableType(property.Type).ToString().ToLower()}, Array.Empty<FieldInfoGen>(), Array.Empty<PropertyInfoGen>(), Array.Empty<MethodInfoGen>(), {Emitter.GetUnderlyingTypeName(property.Type)}, {Emitter.GetGenericTypeArgumentNames(property.Type)}), {canRead.ToString().ToLower()}, {canWrite.ToString().ToLower()}, {getter}, {setter}, {typedGetter}, {typedSetter}),");
+            string displayName = property.Type.ToDisplayString();
+            sb.AppendLine($"        new PropertyInfoGen(\"{property.Name}\", new TypeInfoGen(\"{propTypeName}\", \"{displayName}\", \"{displayName}, {property.ContainingType.ContainingAssembly.Name}\", {Bool(property.Type.IsValueType)}, {Bool(property.Type.IsReferenceType)}, {Bool((property.Type is INamedTypeSymbol pNamed && pNamed.IsGenericType))}, {Bool(Emitter.IsNullableType(property.Type))}, Array.Empty<FieldInfoGen>(), Array.Empty<PropertyInfoGen>(), Array.Empty<MethodInfoGen>(), {Emitter.GetUnderlyingTypeName(property.Type)}, {Emitter.GetGenericTypeArgumentNames(property.Type)}), {Bool(canRead)}, {Bool(canWrite)}, {getter}, {setter}, {typedGetter}, {typedSetter}),");
         }
         
         sb.AppendLine($"    }};");
@@ -221,7 +224,7 @@ internal static class TypeInfoEmitter
             string parameterTypes = method.Parameters.Length == 0
                 ? "Array.Empty<string>()"
                 : $"new string[] {{ {string.Join(", ", method.Parameters.Select(parameter => $"\"{Emitter.GetTypeName(parameter.Type)}\""))} }}";
-            sb.AppendLine($"        new MethodInfoGen(\"{method.Name}\", \"{Emitter.GetTypeName(method.ReturnType)}\", {method.IsStatic.ToString().ToLower()}, {parameterTypes}),");
+            sb.AppendLine($"        new MethodInfoGen(\"{method.Name}\", \"{Emitter.GetTypeName(method.ReturnType)}\", {Bool(method.IsStatic)}, {parameterTypes}),");
         }
         
         sb.AppendLine($"    }};");

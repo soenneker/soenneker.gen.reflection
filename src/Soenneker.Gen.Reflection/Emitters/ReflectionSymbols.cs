@@ -5,8 +5,13 @@ namespace Soenneker.Gen.Reflection.Emitters;
 
 internal static class ReflectionSymbols
 {
-    internal static bool IsObsolete(ISymbol symbol) =>
-        symbol.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "System.ObsoleteAttribute");
+    internal static bool IsObsolete(ISymbol symbol)
+    {
+        foreach (var attribute in symbol.GetAttributes())
+            if (attribute.AttributeClass is { Name: "ObsoleteAttribute" } type && type.ToDisplayString() == "System.ObsoleteAttribute")
+                return true;
+        return false;
+    }
 
     internal static bool CanUnbox(Compilation compilation) =>
         compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.Unsafe")?.GetMembers("Unbox")
@@ -27,8 +32,10 @@ internal static class ReflectionSymbols
             if (!SymbolEqualityComparer.Default.Equals(compilation.GetTypeByMetadataName(SourceMetadataName(definition)), definition))
                 return false;
         }
-        return named.TypeArguments.All(arg => CanName(arg, compilation)) &&
-               (named.ContainingType == null || CanName(named.ContainingType, compilation));
+        foreach (var argument in named.TypeArguments)
+            if (!CanName(argument, compilation))
+                return false;
+        return named.ContainingType == null || CanName(named.ContainingType, compilation);
     }
 
     private static string SourceMetadataName(INamedTypeSymbol type)

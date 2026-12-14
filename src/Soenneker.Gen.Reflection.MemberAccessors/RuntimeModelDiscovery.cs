@@ -87,7 +87,7 @@ internal static class RuntimeModelDiscovery
     }
 
     private static bool IsRelevant(IParameterSymbol parameter) =>
-        parameter.Type is INamedTypeSymbol { MetadataName: "Type" } type && type.ContainingNamespace.ToDisplayString() == "System" &&
+        parameter.Type is INamedTypeSymbol { MetadataName: "Type" } type && type.ContainingNamespace is { Name: "System", ContainingNamespace.IsGlobalNamespace: true } &&
         (!parameter.DeclaringSyntaxReferences.IsEmpty || RequestsModel(parameter));
 
     private static bool RequestsModel(IParameterSymbol parameter) =>
@@ -95,6 +95,7 @@ internal static class RuntimeModelDiscovery
 
     private static ImmutableArray<ITypeSymbol> Resolve(ImmutableArray<ImmutableArray<IArgumentOperation>> sites, CancellationToken ct)
     {
+        if (sites.IsDefaultOrEmpty) return ImmutableArray<ITypeSymbol>.Empty;
         var arguments = sites.SelectMany(site => site).ToLookup(a => a.Parameter!.OriginalDefinition, SymbolEqualityComparer.Default);
         var pending = new Queue<IParameterSymbol>();
         var visited = new HashSet<IParameterSymbol>(SymbolEqualityComparer.Default);

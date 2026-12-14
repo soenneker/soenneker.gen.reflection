@@ -1,6 +1,5 @@
 using System;
 using System.Runtime.CompilerServices;
-using System.Collections.Generic;
 using System.Threading;
 using System.Reflection;
 
@@ -32,12 +31,15 @@ public static class GeneratedReflection
             throw new ArgumentNullException(nameof(provider));
         lock (Gate)
         {
-            var providers = new List<GeneratedProviderRegistration>(_providers.Length + 1);
-            providers.Add(new GeneratedProviderRegistration(provider, closedTypes, invokers, declaringAssembly));
+            var providers = new GeneratedProviderRegistration[_providers.Length + 1];
+            providers[0] = new GeneratedProviderRegistration(provider, closedTypes, invokers, declaringAssembly);
+            int count = 1;
             foreach (var weak in _providers)
                 if (weak.Plans.TryGetTarget(out var existing) && existing != provider)
-                    providers.Add(weak);
-            Volatile.Write(ref _providers, providers.ToArray());
+                    providers[count++] = weak;
+            if (count != providers.Length)
+                Array.Resize(ref providers, count);
+            Volatile.Write(ref _providers, providers);
         }
     }
 

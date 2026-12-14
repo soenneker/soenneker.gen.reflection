@@ -10,9 +10,8 @@ namespace Soenneker.Gen.Reflection.Emitters;
 
 internal static class PropertyViewEmitter
 {
-    internal static string Emit(List<(ITypeSymbol Type, int Index)> entries, Dictionary<ISymbol, string> accessors, Compilation compilation)
+    internal static void Emit(StringBuilder output, List<(ITypeSymbol Type, int Index)> entries, Dictionary<ISymbol, string> accessors, Compilation compilation)
     {
-        var output = new StringBuilder();
         foreach (var entry in entries)
         {
             if (entry.Type is not INamedTypeSymbol type || type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
@@ -66,7 +65,6 @@ internal static class PropertyViewEmitter
             BindingViewEmitter.EmitNamed(output, entry.Index, "Property", members);
             BindingViewEmitter.Emit(output, $"PropertyViews{entry.Index}", "GeneratedProperty", members);
         }
-        return output.ToString();
     }
 
     private static bool SameSignature(IPropertySymbol first, IPropertySymbol second)

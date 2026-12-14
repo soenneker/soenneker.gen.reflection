@@ -1,4 +1,5 @@
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Collections.Generic;
 using System.Text;
 using Microsoft.CodeAnalysis;
@@ -13,25 +14,30 @@ internal static class TypePlanEmitter
         .AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.ExpandValueTuple);
     private static readonly SymbolDisplayFormat NullableFormat =
         TypeFormat.AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
-    internal static string AnnotatedName(ITypeSymbol type) => type.ToDisplayString(NullableFormat);
+    // Use reference identity so nullability, tuple element names and aliases aren't conflated.
+    private static readonly ConditionalWeakTable<ITypeSymbol, string> Names = new();
+    private static readonly ConditionalWeakTable<ITypeSymbol, string> AnnotatedNames = new();
+
+    internal static string AnnotatedName(ITypeSymbol type) =>
+        AnnotatedNames.GetValue(type, static symbol => symbol.ToDisplayString(NullableFormat));
 
     internal static string Name(ITypeSymbol type) => type is INamedTypeSymbol { IsUnboundGenericType: true, OriginalDefinition.SpecialType: SpecialType.System_Nullable_T }
-        ? "global::System.Nullable<>" : type.ToDisplayString(TypeFormat);
+        ? "global::System.Nullable<>" : Names.GetValue(type, static symbol => symbol.ToDisplayString(TypeFormat));
     private static string Literal(string value) => SymbolDisplay.FormatLiteral(value, true);
     private static string Bool(bool value) => value ? "true" : "false";
 
     internal static bool Emit(StringBuilder output, INamedTypeSymbol type, Compilation compilation, int index, IEnumerable<IMethodSymbol> observed, AttributeDataEmitter attributes, Dictionary<ISymbol, string> memberAccess)
     {
         string owner = Name(type);
-        var members = new StringBuilder();
+        var members = new List<string>();
         var memberOrder = new List<ISymbol>();
         var methodOrder = new List<IMethodSymbol>();
         var ctorOrder = new List<IMethodSymbol>();
         var indexerOrder = new List<IPropertySymbol>();
-        var constructors = new StringBuilder();
-        var methods = new StringBuilder();
-        var events = new StringBuilder();
-        var indexers = new StringBuilder();
+        var constructors = new List<string>();
+        var methods = new List<string>();
+        var events = new List<string>();
+        var indexers = new List<string>();
         // Other generators may supply fields, required properties, or constructors to partial types.
         bool partial = type.DeclaringSyntaxReferences.Any(r => r.GetSyntax() is TypeDeclarationSyntax d && d.Modifiers.Any(SyntaxKind.PartialKeyword));
         bool complete = !partial && type.Locations.Any(l => l.IsInSource) &&
@@ -51,7 +57,7 @@ internal static class TypePlanEmitter
                 if (accessor == null || !Accessible(accessor))
                     return;
                 string entry = indexerEntry == null ? BuildCall(type, accessor, false, compilation, attributes) : $"{indexerEntry}.{name}!";
-                methods.AppendLine($"                {entry},");
+                methods.Add(entry);
                 methodOrder.Add(accessor);
             }
         }
@@ -67,16 +73,16 @@ internal static class TypePlanEmitter
                     continue;
                 if ((ctor || method.MethodKind is MethodKind.Ordinary or MethodKind.DelegateInvoke) && !method.IsGenericMethod && Callable(method, compilation))
                 {
-                    (ctor ? constructors : methods).AppendLine($"                {BuildCall(type, method, ctor, compilation, attributes)},");
+                    (ctor ? constructors : methods).Add(BuildCall(type, method, ctor, compilation, attributes));
                     (ctor ? ctorOrder : methodOrder).Add(method);
                 }
             }
             else if (member is IPropertySymbol { IsIndexer: true } indexer)
             {
                 complete = false; // An ordinary object setter cannot supply index arguments.
-                int start = indexers.Length;
+                int start = indexers.Count;
                 EmitIndexer(indexers, type, indexer, compilation, attributes);
-                if (indexers.Length != start)
+                if (indexers.Count != start)
                 {
                     AppendPropertyMethods(indexer, $"IndexersTable.Items[{indexerOrder.Count}]");
                     indexerOrder.Add(indexer);
@@ -86,9 +92,9 @@ internal static class TypePlanEmitter
             {
                 if (member is IFieldSymbol { AssociatedSymbol: IPropertySymbol })
                     continue;
-                int start = members.Length;
+                int start = members.Count;
                 bool usable = EmitMember(members, type, member, compilation, attributes);
-                if (members.Length != start)
+                if (members.Count != start)
                 {
                     memberOrder.Add(member);
                     if (member is IPropertySymbol property)
@@ -107,14 +113,14 @@ internal static class TypePlanEmitter
                     continue;
                 string access = $"{Receiver(type, e.IsStatic)}.@{e.Name}";
                 string handler = Name(e.Type);
-                events.AppendLine($"                new({Literal(e.Name)}, typeof({handler}), {Bool(e.IsStatic)}, static (instance, d) => {access} += ({handler})d, static (instance, d) => {access} -= ({handler})d){attributes.Initializer(e, compilation)},");
+                events.Add($"new({Literal(e.Name)}, typeof({handler}), {Bool(e.IsStatic)}, static (instance, d) => {access} += ({handler})d, static (instance, d) => {access} -= ({handler})d){attributes.Initializer(e, compilation)}");
             }
         }
 
         foreach (var method in observed)
             if (method.TypeArguments.All(t => Representable(t, compilation)) && Callable(method, compilation))
             {
-                methods.AppendLine($"                {BuildCall(type, method, false, compilation, attributes)},");
+                methods.Add(BuildCall(type, method, false, compilation, attributes));
                 methodOrder.Add(method);
             }
         var nonPublic = NonPublicEmitter.Emit(output, type, compilation, index, attributes, memberAccess);
@@ -199,15 +205,16 @@ internal static class TypePlanEmitter
         return complete;
     }
 
-    private static void Table(StringBuilder output, string elementType, string name, StringBuilder items)
+    private static void Table(StringBuilder output, string elementType, string name, List<string> items)
     {
-        if (items.Length == 0)
+        if (items.Count == 0)
             return;
         string list = $"global::System.Collections.Generic.IReadOnlyList<{elementType}>";
         output.AppendLine($"            public override {list} {name} => {name}Table.Data;");
         output.AppendLine($"            internal static class {name}Table {{");
         output.AppendLine($"                internal static readonly {elementType}[] Items = new {elementType}[] {{");
-        output.Append(items);
+        foreach (string item in items)
+            output.Append("                ").Append(item).AppendLine(",");
         output.AppendLine("                };");
         output.AppendLine($"                internal static readonly {list} Data = global::System.Array.AsReadOnly(Items);");
         output.AppendLine($"                static {name}Table() {{ }}");
@@ -231,7 +238,7 @@ internal static class TypePlanEmitter
         return type.IsValueType ? $"global::System.Runtime.CompilerServices.Unsafe.Unbox<{owner}>(instance!)" : $"(({owner})instance!)";
     }
 
-    private static bool EmitMember(StringBuilder members, INamedTypeSymbol type, ISymbol symbol, Compilation compilation, AttributeDataEmitter attributes)
+    private static bool EmitMember(List<string> members, INamedTypeSymbol type, ISymbol symbol, Compilation compilation, AttributeDataEmitter attributes)
     {
         if (!Accessible(symbol) || !symbol.CanBeReferencedByName || type.GetMembers(symbol.Name).Length != 1 ||
             symbol.IsStatic && (symbol.IsAbstract || symbol.IsVirtual))
@@ -268,7 +275,7 @@ internal static class TypePlanEmitter
             extra += $", StaticPropertyGetter = static () => {{ try {{ return {access}; }} catch (global::System.Exception error) {{ throw new global::System.Reflection.TargetInvocationException(error); }} }}";
         if (read && symbol is IPropertySymbol { IsStatic: false })
             extra += $", InstancePropertyGetter = static instance => {{ if (instance is not {Name(type)}) throw new global::System.Reflection.TargetException(); try {{ return {access}; }} catch (global::System.Exception error) {{ throw new global::System.Reflection.TargetInvocationException(error); }} }}";
-        members.AppendLine($"                {MemberConstructor(value, compilation)}{Literal(symbol.Name)}, typeof({Name(value)}), MemberTypes.{kind}, {Bool(symbol.IsStatic)}, {getter}, {setter}){attributes.Initializer(symbol, compilation, extra)},");
+        members.Add($"{MemberConstructor(value, compilation)}{Literal(symbol.Name)}, typeof({Name(value)}), MemberTypes.{kind}, {Bool(symbol.IsStatic)}, {getter}, {setter}){attributes.Initializer(symbol, compilation, extra)}");
         return complete;
     }
 
@@ -302,7 +309,13 @@ internal static class TypePlanEmitter
     private static bool Representable(ITypeSymbol type, Compilation compilation) =>
         !type.IsRefLikeType && ReflectionSymbols.CanName(type, compilation);
 
-    private static bool HasAttribute(ISymbol symbol, string name) => symbol.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == name);
+    private static bool HasAttribute(ISymbol symbol, string name)
+    {
+        foreach (var attribute in symbol.GetAttributes())
+            if (attribute.AttributeClass?.ToDisplayString() == name)
+                return true;
+        return false;
+    }
 
     private static bool Callable(IMethodSymbol m, Compilation compilation) =>
         Accessible(m) && (m.MethodKind == MethodKind.Constructor || m.CanBeReferencedByName) &&
@@ -312,7 +325,7 @@ internal static class TypePlanEmitter
         (m.ReturnsVoid || Representable(m.ReturnType, compilation)) &&
         m.Parameters.All(p => p.RefKind is RefKind.None or RefKind.Ref or RefKind.Out or RefKind.In && Representable(p.Type, compilation));
 
-    private static void EmitIndexer(StringBuilder output, INamedTypeSymbol owner, IPropertySymbol property, Compilation compilation, AttributeDataEmitter attributes)
+    private static void EmitIndexer(List<string> output, INamedTypeSymbol owner, IPropertySymbol property, Compilation compilation, AttributeDataEmitter attributes)
     {
         if (!Accessible(property) || property.IsStatic || property.ReturnsByRef || property.ReturnsByRefReadonly ||
             !Representable(property.Type, compilation) || property.Parameters.Any(p => p.RefKind != RefKind.None || !Representable(p.Type, compilation)))
@@ -320,7 +333,7 @@ internal static class TypePlanEmitter
         string getter = property.GetMethod is { } get && Accessible(get) ? BuildCall(owner, get, false, compilation, attributes) : "null";
         string setter = property.SetMethod is { IsInitOnly: false } set && Accessible(set) ? BuildCall(owner, set, false, compilation, attributes) : "null";
         if (getter != "null" || setter != "null")
-            output.AppendLine($"                new({Literal(property.MetadataName)}, typeof({Name(property.Type)}), {getter}, {setter}){attributes.Initializer(property, compilation)},");
+            output.Add($"new({Literal(property.MetadataName)}, typeof({Name(property.Type)}), {getter}, {setter}){attributes.Initializer(property, compilation)}");
     }
 
     private static string CallExpression(INamedTypeSymbol owner, IMethodSymbol method, bool ctor, string receiver, string[] args)
@@ -344,9 +357,9 @@ internal static class TypePlanEmitter
         string types = parameters.IsEmpty ? "global::System.Type.EmptyTypes" :
             $"new Type[] {{ {string.Join(", ", parameters.Select(p => $"typeof({Name(p.Type)})" + (p.RefKind == RefKind.None ? "" : ".MakeByRefType()")))} }}";
 
-        var locals = new StringBuilder();
-        var copyBack = new StringBuilder();
-        var arguments = new string[parameters.Length];
+        StringBuilder? locals = null;
+        StringBuilder? copyBack = null;
+        var arguments = parameters.IsEmpty ? System.Array.Empty<string>() : new string[parameters.Length];
         for (int i = 0; i < parameters.Length; i++)
         {
             var p = parameters[i];
@@ -360,16 +373,16 @@ internal static class TypePlanEmitter
             arguments[i] = $"{modifier} p{i}";
             // An out parameter annotated MaybeNullWhen can assign null even when its declared type is nonnullable.
             var localType = p.RefKind == RefKind.Out && p.Type.IsReferenceType ? p.Type.WithNullableAnnotation(NullableAnnotation.Annotated) : p.Type;
-            locals.Append($"{AnnotatedName(localType)} p{i} = {(p.RefKind == RefKind.Out ? "default!" : cast)}; ");
+            (locals ??= new StringBuilder()).Append($"{AnnotatedName(localType)} p{i} = {(p.RefKind == RefKind.Out ? "default!" : cast)}; ");
             if (p.RefKind != RefKind.In)
-                copyBack.Append($"args[{i}] = p{i}; ");
+                (copyBack ??= new StringBuilder()).Append($"args[{i}] = p{i}; ");
         }
         string call = CallExpression(owner, method, ctor, Receiver(owner, method.IsStatic), arguments);
         bool returns = ctor || !method.ReturnsVoid;
-        if (locals.Length != 0 || !returns)
+        if (locals != null || !returns)
         {
             string body = returns ? $"return {call};" : $"{call}; return null;";
-            if (copyBack.Length != 0)
+            if (copyBack != null)
                 body = $"try {{ {body} }} finally {{ {copyBack} }}";
             call = $"{{ {locals}{body} }}";
         }
@@ -379,8 +392,9 @@ internal static class TypePlanEmitter
         string? fixedArityInvoker = null;
         if (parameters.Length is >= 1 and <= 8 && parameters.All(p => p.RefKind == RefKind.None))
         {
-            var directArgs = parameters.Select((p, i) => $"({AnnotatedName(p.Type)})arg{i}!").ToArray();
-            string direct = CallExpression(owner, method, ctor, Receiver(owner, method.IsStatic), directArgs);
+            for (int i = 0; i < parameters.Length; i++)
+                arguments[i] = $"({AnnotatedName(parameters[i].Type)})arg{i}!";
+            string direct = CallExpression(owner, method, ctor, Receiver(owner, method.IsStatic), arguments);
             if (!returns)
                 direct = $"{{ {direct}; return null; }}";
             fixedArityInvoker = FixedInvoker(parameters.Length, direct);

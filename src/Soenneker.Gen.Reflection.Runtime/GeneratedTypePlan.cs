@@ -447,17 +447,23 @@ public class GeneratedTypePlan : IGeneratedInheritedAttributeProvider
     /// <summary>Returns the first constructor in the compiled table whose sole parameter is a constructed type of the given generic definition.</summary>
     public virtual GeneratedCall? GetConstructorByGenericParameter(Type definition)
     {
-        foreach (var call in Constructors)
+        var constructors = Constructors;
+        for (int i = 0; i < constructors.Count; i++)
+        {
+            var call = constructors[i];
             if (call.ParameterCount == 1 && ReferenceEquals(call.GetParameterGenericDefinition(0), definition) && definition != null)
                 return call;
+        }
         return null;
     }
 
     /// <summary>Returns the first constructor in the compiled table with no parameter directly constructed from the given generic definition.</summary>
     public virtual GeneratedCall? GetFirstConstructorWithoutGenericParameter(Type definition)
     {
-        foreach (var call in Constructors)
+        var constructors = Constructors;
+        for (int index = 0; index < constructors.Count; index++)
         {
+            var call = constructors[index];
             bool excluded = false;
             for (int i = 0; i < call.ParameterCount && !excluded; i++)
                 excluded = definition != null && ReferenceEquals(call.GetParameterGenericDefinition(i), definition);
@@ -527,8 +533,9 @@ public class GeneratedTypePlan : IGeneratedInheritedAttributeProvider
     {
         if (parameterTypes == null) throw new ArgumentNullException(nameof(parameterTypes));
         if (!HasCompletePublicConstructors) return null;
-        foreach (var constructor in Constructors)
-            if (constructor.HasParameterTypes(parameterTypes)) return true;
+        var constructors = Constructors;
+        for (int i = 0; i < constructors.Count; i++)
+            if (constructors[i].HasParameterTypes(parameterTypes)) return true;
         return false;
     }
 

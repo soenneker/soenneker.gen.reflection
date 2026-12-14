@@ -11,9 +11,8 @@ namespace Soenneker.Gen.Reflection.Emitters;
 
 internal static class FieldViewEmitter
 {
-    internal static string Emit(List<(ITypeSymbol Type, int Index)> entries, Dictionary<ISymbol, string> accessors, Compilation compilation)
+    internal static void Emit(StringBuilder output, List<(ITypeSymbol Type, int Index)> entries, Dictionary<ISymbol, string> accessors, Compilation compilation)
     {
-        var output = new StringBuilder();
         foreach (var entry in entries)
         {
             if (entry.Type is not INamedTypeSymbol type || type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
@@ -67,7 +66,6 @@ internal static class FieldViewEmitter
             BindingViewEmitter.EmitNamed(output, entry.Index, "Field", fields);
             BindingViewEmitter.Emit(output, $"FieldViews{entry.Index}", "GeneratedDataMember", fields);
         }
-        return output.ToString();
     }
 
     private static int StorageOrder(IFieldSymbol field)

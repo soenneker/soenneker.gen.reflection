@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Text;
 using Microsoft.CodeAnalysis;
@@ -25,7 +26,7 @@ internal static class LookupEmitter
                 .Select(e => (e.m.MetadataName, e.i, Parameters(e.m.Parameters))));
         EmitNamed(output, "GeneratedCall? GetGenericMethod(string name, Type[] genericArguments, params Type[] parameterTypes)", "Methods",
             methods.Select((m, i) => (m, i)).Where(e => e.m.IsGenericMethod)
-                .Select(e => (e.m.MetadataName, e.i, Types("genericArguments", e.m.TypeArguments.Select(TypeOf)) + " && " + Parameters(e.m.Parameters))));
+                .Select(e => (e.m.MetadataName, e.i, Types("genericArguments", e.m.TypeArguments, TypeOf) + " && " + Parameters(e.m.Parameters))));
         EmitNamed(output, "GeneratedCall? GetGenericMethod(string name, Type genericArgument)", "Methods",
             methods.Select((m, i) => (m, i)).Where(e => e.m.TypeArguments.Length == 1 && e.m.Parameters.IsEmpty)
                 .Select(e => (e.m.MetadataName, e.i, $"genericArgument == {TypeOf(e.m.TypeArguments[0])}")));
@@ -41,12 +42,9 @@ internal static class LookupEmitter
 
         // Each candidate participates only in the overload for its own arity.
         // These branches compare the caller's Type arguments directly without building a signature array.
-        var names = new[] { "first", "second", "third", "fourth" };
-        for (int arity = 1; arity <= names.Length; arity++)
+        for (int arity = 1; arity <= ArgumentLists.Length; arity++)
         {
-            string arguments = string.Join(", ", names.Take(arity).Select(n => "Type " + n));
-            string Match(IEnumerable<IParameterSymbol> parameters) =>
-                string.Join(" && ", parameters.Select((p, i) => $"{names[i]} == {ParameterType(p)}"));
+            string arguments = ArgumentLists[arity - 1];
             if (methods.Any(m => !m.IsGenericMethod && m.Parameters.Length == arity))
                 EmitNamed(output, $"GeneratedCall? GetMethod(string name, {arguments})", "Methods",
                     methods.Select((m, i) => (m, i)).Where(e => !e.m.IsGenericMethod && e.m.Parameters.Length == arity)
@@ -109,16 +107,38 @@ internal static class LookupEmitter
 
     private static string Literal(string name) => SymbolDisplay.FormatLiteral(name, true);
     private static string TypeOf(ITypeSymbol type) => $"typeof({TypePlanEmitter.Name(type)})";
-    private static string Parameters(IEnumerable<IParameterSymbol> parameters) =>
-        Types("parameterTypes", parameters.Select(ParameterType));
+    private static readonly string[] ArgumentLists =
+    {
+        "Type first", "Type first, Type second", "Type first, Type second, Type third", "Type first, Type second, Type third, Type fourth"
+    };
+
+    private static readonly string[] ArgumentNames = { "first", "second", "third", "fourth" };
+
+    private static string Match(ImmutableArray<IParameterSymbol> parameters)
+    {
+        string first = "first == " + ParameterType(parameters[0]);
+        if (parameters.Length == 1) return first;
+        var condition = new StringBuilder(first);
+        for (int i = 1; i < parameters.Length; i++)
+            condition.Append(" && ").Append(ArgumentNames[i]).Append(" == ").Append(ParameterType(parameters[i]));
+        return condition.ToString();
+    }
+
+    private static string Parameters(ImmutableArray<IParameterSymbol> parameters) =>
+        Types("parameterTypes", parameters, ParameterType);
 
     internal static string ParameterType(IParameterSymbol parameter) =>
         TypeOf(parameter.Type) + (parameter.RefKind == RefKind.None ? "" : ".MakeByRefType()");
 
-    private static string Types(string array, IEnumerable<string> types)
+    private static string Types<T>(string array, ImmutableArray<T> types, System.Func<T, string> format)
     {
-        var expected = types.ToArray();
-        return string.Join(" && ", new[] { $"{array}.Length == {expected.Length}" }
-            .Concat(expected.Select((t, i) => $"{array}[{i}] == {t}")));
+        if (types.IsEmpty) return array + ".Length == 0";
+        if (types.Length == 1) return array + ".Length == 1 && " + array + "[0] == " + format(types[0]);
+
+        var condition = new StringBuilder(array);
+        condition.Append(".Length == ").Append(types.Length);
+        for (int i = 0; i < types.Length; i++)
+            condition.Append(" && ").Append(array).Append('[').Append(i).Append("] == ").Append(format(types[i]));
+        return condition.ToString();
     }
 }

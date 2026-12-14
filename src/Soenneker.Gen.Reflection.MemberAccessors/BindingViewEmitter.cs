@@ -24,7 +24,8 @@ internal static class BindingViewEmitter
         string fallback = $"return base.TryGet{kind}(name, flags, {arguments}out result);";
         output.AppendLine("                if (name == null) throw new ArgumentNullException(nameof(name));");
         output.AppendLine($"                if ((flags & BindingFlags.IgnoreCase) != 0) {fallback}");
-        foreach (var unknown in members.Where(m => m.Name == null).Select(m => (m.Required, m.Inherited)).Distinct())
+        var unknowns = members.Where(m => m.Name == null).Select(m => (m.Required, m.Inherited)).Distinct().ToArray();
+        foreach (var unknown in unknowns)
             output.AppendLine($"                if ({Selected(unknown.Required, unknown.Inherited)}) {fallback}");
         output.AppendLine("                result = null;");
         var groups = members.Where(m => m.Name != null).ToLookup(m => m.Name);
@@ -35,7 +36,7 @@ internal static class BindingViewEmitter
         {
             var candidate = group.First();
             output.AppendLine($"                case {SymbolDisplay.FormatLiteral(group.Key!, true)}:");
-            if (group.Skip(1).Any())
+            if (group.Count() != 1)
             {
                 output.AppendLine($"                    {fallback}");
                 continue;
@@ -57,7 +58,7 @@ internal static class BindingViewEmitter
         output.AppendLine("                if (name == null) throw new ArgumentNullException(nameof(name));");
         string typeFallback = $"return base.TryGet{kind}Type(name, flags, out valueType);";
         output.AppendLine($"                if ((flags & BindingFlags.IgnoreCase) != 0) {typeFallback}");
-        foreach (var unknown in members.Where(m => m.Name == null).Select(m => (m.Required, m.Inherited)).Distinct())
+        foreach (var unknown in unknowns)
             output.AppendLine($"                if ({Selected(unknown.Required, unknown.Inherited)}) {typeFallback}");
         output.AppendLine("                valueType = null; switch (name) {");
         foreach (var group in groups)
@@ -81,22 +82,49 @@ internal static class BindingViewEmitter
     internal static void Emit(StringBuilder output, string name, string element, List<(BindingFlags Required, bool Inherited, string? Access, string? Name, string? ValueType)> members)
     {
         var groups = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        // Flags unused by every member cannot change the selected view.
+        BindingFlags relevant = 0;
+        foreach (var member in members)
+            relevant |= member.Required | (member.Inherited ? BindingFlags.DeclaredOnly : 0);
+
+        var keys = new string?[(int)Selection + 1];
+        var matches = new StringBuilder();
         for (int mask = 0; mask <= (int)Selection; mask += 2)
         {
-            var flags = (BindingFlags)mask;
-            var matches = members.Where(f => (flags & f.Required) == f.Required &&
-                (!f.Inherited || (flags & BindingFlags.DeclaredOnly) == 0)).Select(f => f.Access).ToArray();
-            string key = matches.Any(a => a == null) ? "unavailable" : string.Join(", ", matches);
+            var flags = (BindingFlags)mask & relevant;
+            string key = keys[(int)flags] ??= BuildKey(flags);
             if (!groups.TryGetValue(key, out var cases))
                 groups.Add(key, cases = new List<int>());
             cases.Add(mask);
+        }
+
+        string BuildKey(BindingFlags flags)
+        {
+            matches.Clear();
+            foreach (var member in members)
+            {
+                if ((flags & member.Required) != member.Required ||
+                    (member.Inherited && (flags & BindingFlags.DeclaredOnly) != 0))
+                    continue;
+                if (member.Access == null) return "unavailable";
+                if (matches.Length != 0) matches.Append(", ");
+                matches.Append(member.Access);
+            }
+            return matches.ToString();
         }
 
         output.AppendLine($"        private static class {name} {{");
         var body = new StringBuilder();
         int view = 0;
         // The most common result becomes the default arm, including when every mask is empty.
-        var defaultKey = groups.OrderByDescending(g => g.Value.Count).First().Key;
+        string defaultKey = "";
+        int largest = 0;
+        foreach (var group in groups)
+        {
+            if (group.Value.Count <= largest) continue;
+            defaultKey = group.Key;
+            largest = group.Value.Count;
+        }
         foreach (var group in groups)
         {
             string cases = group.Key == defaultKey

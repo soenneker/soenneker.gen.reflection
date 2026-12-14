@@ -10,9 +10,8 @@ namespace Soenneker.Gen.Reflection.Emitters;
 
 internal static class MethodNameQueryEmitter
 {
-    internal static string Emit(List<(ITypeSymbol Type, int Index)> entries, Dictionary<ISymbol, string> accessors, Compilation compilation)
+    internal static void Emit(StringBuilder output, List<(ITypeSymbol Type, int Index)> entries, Dictionary<ISymbol, string> accessors, Compilation compilation)
     {
-        var output = new StringBuilder();
         foreach (var (symbol, index) in entries)
         {
             if (symbol is not INamedTypeSymbol type || !CompleteDeclaration(type, compilation)) continue;
@@ -59,7 +58,6 @@ internal static class MethodNameQueryEmitter
             }
             output.AppendLine("                    default: return false; } } }");
         }
-        return output.ToString();
     }
 
     private static void EmitSelection(StringBuilder output, Dictionary<ISymbol, string> accessors, string literal, string countCondition,
