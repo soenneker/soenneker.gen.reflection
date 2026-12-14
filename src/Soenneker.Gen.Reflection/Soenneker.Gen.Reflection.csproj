@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
         <TargetFramework>netstandard2.0</TargetFramework>
+        <!-- Keep runtime async disabled because this library is used directly or indirectly by Blazor. -->
         <LangVersion>latest</LangVersion>
         <Nullable>enable</Nullable>
         <Platforms>AnyCPU</Platforms>
