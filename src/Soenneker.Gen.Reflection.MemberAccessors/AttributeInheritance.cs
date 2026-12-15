@@ -15,7 +15,7 @@ internal static class AttributeInheritance
             {
                 if (data.AttributeClass is not { } type)
                     continue;
-                if (!Microsoft.CodeAnalysis.SymbolEqualityComparer.Default.Equals(current, declaration))
+                if (current != declaration)
                 {
                     var usage = GetUsage(type);
                     if (!usage.Inherited || (!usage.Multiple && seen.Contains(type)))

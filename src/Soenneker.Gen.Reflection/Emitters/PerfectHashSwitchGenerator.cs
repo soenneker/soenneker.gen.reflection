@@ -219,19 +219,19 @@ internal static class PerfectHashSwitchGenerator
     private static string GetFieldId(IFieldSymbol field)
     {
         // In a real implementation, you'd track the actual field IDs
-        return ((ulong)Microsoft.CodeAnalysis.SymbolEqualityComparer.Default.GetHashCode(field)).ToString();
+        return ((ulong)field.GetHashCode()).ToString();
     }
 
     private static string GetPropertyId(IPropertySymbol property)
     {
         // In a real implementation, you'd track the actual property IDs
-        return ((ulong)Microsoft.CodeAnalysis.SymbolEqualityComparer.Default.GetHashCode(property)).ToString();
+        return ((ulong)property.GetHashCode()).ToString();
     }
 
     private static string GetMethodId(IMethodSymbol method)
     {
         // In a real implementation, you'd track the actual method IDs
-        return ((ulong)Microsoft.CodeAnalysis.SymbolEqualityComparer.Default.GetHashCode(method)).ToString();
+        return ((ulong)method.GetHashCode()).ToString();
     }
 
     private static int GetStringHash(string str)
