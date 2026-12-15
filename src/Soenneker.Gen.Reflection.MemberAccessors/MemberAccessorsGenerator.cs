@@ -307,7 +307,7 @@ public sealed class MemberAccessorsGenerator : IIncrementalGenerator
                             Func<Type, GeneratedDelegateInvoker?>? invokers = null;
                             GetDelegateInvokers(ref invokers);
                 {{registrationCheck}}
-                            GeneratedReflection.RegisterProvider(ProviderDelegates.Plans, ProviderDelegates.ClosedTypes, invokers, typeof(GeneratedPlans).Assembly);
+                            GeneratedReflection.RegisterProvider(ProviderDelegates.Plans, ProviderDelegates.ClosedTypes, invokers, typeof(ProviderDelegates).Assembly);
                         }
 
                         internal static partial GeneratedTypePlan? GetPlan(Type type) => Resolve(type, false);

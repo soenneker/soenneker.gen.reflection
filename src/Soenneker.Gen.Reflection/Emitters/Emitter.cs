@@ -165,7 +165,7 @@ internal static class Emitter
         if (IsNullableType(typeSymbol) && typeSymbol is INamedTypeSymbol namedType)
         {
             ITypeSymbol underlyingType = namedType.TypeArguments[0];
-            return $"{(ulong)underlyingType.GetHashCode()}UL";
+            return $"{(ulong)SymbolEqualityComparer.Default.GetHashCode(underlyingType)}UL";
         }
         return "null";
     }
@@ -180,7 +180,7 @@ internal static class Emitter
             var typeArguments = namedType.TypeArguments;
             var ids = new string[typeArguments.Length];
             for (var i = 0; i < typeArguments.Length; i++)
-                ids[i] = $"{(ulong)typeArguments[i].GetHashCode()}UL";
+                ids[i] = $"{(ulong)SymbolEqualityComparer.Default.GetHashCode(typeArguments[i])}UL";
             return $"new ulong[] {{ {string.Join(", ", ids)} }}";
         }
         return "null";
