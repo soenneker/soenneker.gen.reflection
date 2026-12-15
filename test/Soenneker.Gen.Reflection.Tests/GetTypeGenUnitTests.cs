@@ -110,14 +110,14 @@ public class GetTypeGenUnitTests
         
         PropertyInfoGen? nameProperty = personTypeInfoGen.GetProperty("Name");
         nameProperty.HasValue.Should().BeTrue();
-        nameProperty.Value.Name.Should().Be("Name");
+        nameProperty!.Value.Name.Should().Be("Name");
         nameProperty.Value.PropertyType.Name.Should().Be("String");
         nameProperty.Value.CanRead.Should().BeTrue();
         nameProperty.Value.CanWrite.Should().BeTrue();
 
         PropertyInfoGen? ageProperty = personTypeInfoGen.GetProperty("Age");
         ageProperty.HasValue.Should().BeTrue();
-        ageProperty.Value.Name.Should().Be("Age");
+        ageProperty!.Value.Name.Should().Be("Age");
         ageProperty.Value.PropertyType.Name.Should().Be("Int32");
     }
 
@@ -155,14 +155,14 @@ public class GetTypeGenUnitTests
 
         // Assert
         toStringMethod.HasValue.Should().BeTrue();
-        toStringMethod.Value.Name.Should().Be("ToString");
+        toStringMethod!.Value.Name.Should().Be("ToString");
         toStringMethod.Value.ReturnType.Name.Should().Be("String");
         toStringMethod.Value.IsStatic.Should().BeFalse();
         toStringMethod.Value.ParameterTypes.Length.Should().Be(0);
 
         MethodInfoGen? updateMethod = personTypeInfoGen.GetMethod("Update");
         updateMethod.HasValue.Should().BeTrue();
-        updateMethod.Value.ParameterTypes.Length.Should().Be(2);
+        updateMethod!.Value.ParameterTypes.Length.Should().Be(2);
         updateMethod.Value.ParameterTypes[0].Name.Should().Be("String");
         updateMethod.Value.ParameterTypes[1].Name.Should().Be("Int32");
     }
@@ -181,12 +181,12 @@ public class GetTypeGenUnitTests
         fields.Length.Should().BeGreaterThan(0);
         
         // Find a field (assuming TestPerson has fields)
-        var fieldFound = false;
+
         foreach (FieldInfoGen field in fields)
         {
             if (!string.IsNullOrEmpty(field.Name))
             {
-                fieldFound = true;
+
                 field.FieldType.Name.Should().NotBeNullOrEmpty();
                 break;
             }
@@ -209,11 +209,11 @@ public class GetTypeGenUnitTests
 
         // Assert
         nameProperty.HasValue.Should().BeTrue();
-        object? nameValue = nameProperty.Value.GetValue(person);
+        object? nameValue = nameProperty!.Value.GetValue(person);
         nameValue.Should().Be("Alice");
 
         ageProperty.HasValue.Should().BeTrue();
-        object? ageValue = ageProperty.Value.GetValue(person);
+        object? ageValue = ageProperty!.Value.GetValue(person);
         ageValue.Should().Be(28);
     }
 
@@ -223,12 +223,12 @@ public class GetTypeGenUnitTests
         var person = new TestPerson { Name = "Ada", Code = "A1" };
         TypeInfoGen typeInfo = person.GetTypeGen();
 
-        PropertyInfoGen secret = typeInfo.GetProperty("Secret").Value;
+        PropertyInfoGen secret = typeInfo.GetProperty("Secret") ?? throw new System.InvalidOperationException("Expected generated property metadata");
         secret.CanRead.Should().BeFalse();
         secret.CanWrite.Should().BeFalse();
         secret.GetValue(person).Should().BeNull();
 
-        PropertyInfoGen code = typeInfo.GetProperty("Code").Value;
+        PropertyInfoGen code = typeInfo.GetProperty("Code") ?? throw new System.InvalidOperationException("Expected generated property metadata");
         code.CanRead.Should().BeTrue();
         code.CanWrite.Should().BeFalse();
         code.GetValue(person).Should().Be("A1");
@@ -255,7 +255,7 @@ public class GetTypeGenUnitTests
         // Assert
         companyTypeInfoGen.Name.Should().Be("TestCompany");
         employeesProperty.HasValue.Should().BeTrue();
-        employeesProperty.Value.PropertyType.Name.Should().Be("List`1");
+        employeesProperty!.Value.PropertyType.Name.Should().Be("List`1");
         employeesProperty.Value.PropertyType.IsGenericType.Should().BeTrue();
         employeesProperty.Value.PropertyType.GenericTypeArguments.Length.Should().Be(1);
         employeesProperty.Value.PropertyType.GenericTypeArguments[0].Name.Should().Be("TestPerson");

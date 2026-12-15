@@ -274,6 +274,6 @@ internal static class OptimizedTypeInfoEmitter
     {
         // For now, return a simple hash-based ID
         // In a real implementation, you'd want to track and reuse IDs for the same types
-        return (ulong)typeSymbol.GetHashCode();
+        return (ulong)Microsoft.CodeAnalysis.SymbolEqualityComparer.Default.GetHashCode(typeSymbol);
     }
 }
