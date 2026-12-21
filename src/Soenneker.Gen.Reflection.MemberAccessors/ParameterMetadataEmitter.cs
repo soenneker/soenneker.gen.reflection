@@ -13,13 +13,14 @@ internal static class ParameterMetadataEmitter
     internal static void AddProviders(List<string> initializers, IMethodSymbol method)
     {
         initializers.Add("HasByRefParameters = " + (method.Parameters.Any(p => p.RefKind != RefKind.None) ? "true" : "false"));
-        var flags = new List<string>();
-        var defaults = new List<string>();
-        var definitions = new List<string>();
+        if (method.Parameters.IsEmpty) return;
+        List<string>? flags = null;
+        List<string>? defaults = null;
+        List<string>? definitions = null;
         foreach (var parameter in method.Parameters)
         {
             if (parameter.RefKind == RefKind.None && parameter.Type is INamedTypeSymbol { IsGenericType: true } named)
-                definitions.Add($"{parameter.Ordinal} => typeof({TypePlanEmitter.Name(named.ConstructUnboundGenericType())}), ");
+                (definitions ??= new List<string>()).Add($"{parameter.Ordinal} => typeof({TypePlanEmitter.Name(named.ConstructUnboundGenericType())}), ");
             var bits = ParameterAttributes.None;
             if (parameter.IsOptional) bits |= ParameterAttributes.Optional;
             if (parameter.RefKind == RefKind.Out) bits |= ParameterAttributes.Out;
@@ -53,18 +54,18 @@ internal static class ParameterMetadataEmitter
             {
                 bits |= ParameterAttributes.HasDefault;
                 if (value != null)
-                    defaults.Add($"{parameter.Ordinal} => {DefaultValue(parameter.Type, value)}, ");
+                    (defaults ??= new List<string>()).Add($"{parameter.Ordinal} => {DefaultValue(parameter.Type, value)}, ");
             }
             if (bits != ParameterAttributes.None)
-                flags.Add($"{parameter.Ordinal} => (ParameterAttributes){(int)bits}, ");
+                (flags ??= new List<string>()).Add($"{parameter.Ordinal} => (ParameterAttributes){(int)bits}, ");
         }
-        if (flags.Count > 0)
+        if (flags is not null)
             initializers.Add($"ParameterFlagsProvider = static index => index switch {{ {string.Concat(flags)}_ => ParameterAttributes.None }}");
-        if (definitions.Count > 0)
+        if (definitions is not null)
             initializers.Add($"ParameterGenericDefinitionProvider = static index => index switch {{ {string.Concat(definitions)}_ => null }}");
         else if (method.MethodKind == MethodKind.Constructor && !method.Parameters.IsEmpty)
             initializers.Add("ParameterGenericDefinitionProvider = static _ => null");
-        if (defaults.Count > 0)
+        if (defaults is not null)
             initializers.Add($"ParameterDefaultProvider = static index => index switch {{ {string.Concat(defaults)}_ => null }}");
     }
 

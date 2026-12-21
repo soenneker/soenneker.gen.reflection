@@ -14,6 +14,14 @@ public sealed class MemberAccessorsGenerator : IIncrementalGenerator
 {
     private const string AttributeName = "Soenneker.Gen.Reflection.GenerateMemberAccessorsAttribute";
 
+    private static bool HasAccessorsAttribute(ITypeParameterSymbol parameter)
+    {
+        foreach (var attribute in parameter.GetAttributes())
+            if (attribute.AttributeClass is { Name: "GenerateMemberAccessorsAttribute" } type && type.ToDisplayString() == AttributeName)
+                return true;
+        return false;
+    }
+
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         context.RegisterPostInitializationOutput(static output => output.AddSource("GeneratedPlans.Api.g.cs", """
@@ -48,7 +56,7 @@ public sealed class MemberAccessorsGenerator : IIncrementalGenerator
                 ImmutableArray<ITypeSymbol>.Builder? models = null;
                 for (int i = 0; i < parameters.Length && i < name.TypeArgumentList.Arguments.Count; i++)
                 {
-                    if (parameters[i].GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == AttributeName) &&
+                    if (HasAccessorsAttribute(parameters[i]) &&
                         ctx.SemanticModel.GetTypeInfo(name.TypeArgumentList.Arguments[i], ct).Type is ITypeSymbol model)
                         (models ??= ImmutableArray.CreateBuilder<ITypeSymbol>()).Add(model);
                 }
@@ -134,7 +142,7 @@ public sealed class MemberAccessorsGenerator : IIncrementalGenerator
             models.AddRange(RuntimeModelDiscovery.Specializations(models, input.Right.Left.Left.Owners.Concat(input.Right.Right.Left.OfType<ISymbol>()), compilation, ct));
 
             var peers = input.Right.Right.Right.SelectMany(methods => methods).Distinct<IMethodSymbol>(SymbolEqualityComparer.Default);
-            var registered = models.OfType<ITypeSymbol>().Distinct<ITypeSymbol>(SymbolEqualityComparer.Default)
+            var registered = models.Distinct<ITypeSymbol>(SymbolEqualityComparer.Default)
                 .Where(t => DispatchArgument(t, compilation)).ToArray();
             models.AddRange(requestedMethods.OfType<IMethodSymbol>().Select(m => m.ContainingType));
             var bridged = peers.SelectMany(peer => SymbolEqualityComparer.Default.Equals(peer, peer.ConstructedFrom)

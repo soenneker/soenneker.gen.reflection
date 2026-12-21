@@ -352,10 +352,23 @@ internal static class TypePlanEmitter
     private static string BuildCall(INamedTypeSymbol owner, IMethodSymbol method, bool ctor, Compilation compilation, AttributeDataEmitter attributes)
     {
         var parameters = method.Parameters;
-        string names = parameters.IsEmpty ? "global::System.Array.Empty<string>()" :
-            $"new string[] {{ {string.Join(", ", parameters.Select(p => Literal(p.Name)))} }}";
-        string types = parameters.IsEmpty ? "global::System.Type.EmptyTypes" :
-            $"new Type[] {{ {string.Join(", ", parameters.Select(p => $"typeof({Name(p.Type)})" + (p.RefKind == RefKind.None ? "" : ".MakeByRefType()")))} }}";
+        string names, types;
+        if (parameters.IsEmpty)
+        {
+            names = "global::System.Array.Empty<string>()";
+            types = "global::System.Type.EmptyTypes";
+        }
+        else if (parameters.Length == 1)
+        {
+            IParameterSymbol parameter = parameters[0];
+            names = $"new string[] {{ {Literal(parameter.Name)} }}";
+            types = $"new Type[] {{ typeof({Name(parameter.Type)}){(parameter.RefKind == RefKind.None ? "" : ".MakeByRefType()")} }}";
+        }
+        else
+        {
+            names = $"new string[] {{ {string.Join(", ", parameters.Select(p => Literal(p.Name)))} }}";
+            types = $"new Type[] {{ {string.Join(", ", parameters.Select(p => $"typeof({Name(p.Type)})" + (p.RefKind == RefKind.None ? "" : ".MakeByRefType()")))} }}";
+        }
 
         StringBuilder? locals = null;
         StringBuilder? copyBack = null;

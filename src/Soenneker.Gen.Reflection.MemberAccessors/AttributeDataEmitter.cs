@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.Collections.Generic;
 using System.Linq;
+using System.Collections.Immutable;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -14,6 +15,9 @@ internal sealed class AttributeDataEmitter
     private readonly StringBuilder _output;
 
     internal AttributeDataEmitter(StringBuilder output) => _output = output;
+
+    internal string? Table(ImmutableArray<AttributeData> attributes, Compilation compilation) =>
+        attributes.IsDefaultOrEmpty ? null : Table((IEnumerable<AttributeData>)attributes, compilation);
 
     internal string? Table(IEnumerable<AttributeData> attributes, Compilation compilation)
     {
@@ -109,12 +113,14 @@ internal sealed class AttributeDataEmitter
             ParameterMetadataEmitter.AddProviders(parts, method);
             if (Table(method.GetReturnTypeAttributes(), compilation) is { } result)
                 parts.Add("ReturnAttributeProvider = static () => " + result);
-            var parameters = method.Parameters.Select(p => Table(p.GetAttributes(), compilation)).ToArray();
-            if (parameters.Any(a => a != null))
+            StringBuilder? cases = null;
+            for (int i = 0; i < method.Parameters.Length; i++)
             {
-                string cases = string.Concat(parameters.Select((a, i) => a == null ? "" : $"{i} => {a}, "));
-                parts.Add($"ParameterAttributeProvider = static index => index switch {{ {cases}_ => global::System.Array.Empty<GeneratedAttributeData>() }}");
+                if (Table(method.Parameters[i].GetAttributes(), compilation) is { } table)
+                    (cases ??= new StringBuilder()).Append(i).Append(" => ").Append(table).Append(", ");
             }
+            if (cases is not null)
+                parts.Add($"ParameterAttributeProvider = static index => index switch {{ {cases}_ => global::System.Array.Empty<GeneratedAttributeData>() }}");
         }
         return $" {{ {string.Join(", ", parts)} }}";
     }

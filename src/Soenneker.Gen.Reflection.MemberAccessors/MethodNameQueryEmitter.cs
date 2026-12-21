@@ -26,9 +26,9 @@ internal static class MethodNameQueryEmitter
                     break;
                 }
                 bool inherited = !SymbolEqualityComparer.Default.Equals(owner, type);
-                foreach (var method in owner.GetMembers().OfType<IMethodSymbol>())
+                foreach (var member in owner.GetMembers())
                 {
-                    if (method.DeclaredAccessibility != Accessibility.Public || method.MethodKind is MethodKind.Constructor or MethodKind.StaticConstructor ||
+                    if (member is not IMethodSymbol method || method.DeclaredAccessibility != Accessibility.Public || method.MethodKind is MethodKind.Constructor or MethodKind.StaticConstructor ||
                         overridden.Contains(method)) continue;
                     methods.Add((method, inherited));
                     for (var parent = method.OverriddenMethod; parent != null; parent = parent.OverriddenMethod)
@@ -47,6 +47,12 @@ internal static class MethodNameQueryEmitter
             foreach (var group in groups)
             {
                 string literal = SymbolDisplay.FormatLiteral(group.Key, true);
+                if (group.Count() == 1)
+                {
+                    var only = group.First();
+                    EmitSingle(output, accessors, literal, $"parameterCount is null or {only.Method.Parameters.Length}", only);
+                    continue;
+                }
                 var arities = group.GroupBy(m => m.Method.Parameters.Length).ToArray();
                 if (arities.Length > 1)
                     EmitSelection(output, accessors, literal, "parameterCount == null", group.ToArray());
@@ -60,18 +66,23 @@ internal static class MethodNameQueryEmitter
         }
     }
 
+    private static void EmitSingle(StringBuilder output, Dictionary<ISymbol, string> accessors, string literal, string countCondition,
+        (IMethodSymbol Method, bool Inherited) candidate)
+    {
+        if (!accessors.TryGetValue(candidate.Method, out var descriptor)) return;
+        BindingFlags required = candidate.Method.IsStatic ? BindingFlags.Static : BindingFlags.Instance;
+        if (candidate.Inherited && candidate.Method.IsStatic) required |= BindingFlags.FlattenHierarchy;
+        int mask = (int)(required | (candidate.Inherited ? BindingFlags.DeclaredOnly : 0));
+        output.AppendLine($"                    case {literal} when ({countCondition}) && ((int)flags & {mask}) == {(int)required}:");
+        output.AppendLine($"                        method = {descriptor}; return true;");
+    }
+
     private static void EmitSelection(StringBuilder output, Dictionary<ISymbol, string> accessors, string literal, string countCondition,
         (IMethodSymbol Method, bool Inherited)[] candidates)
     {
         if (candidates.Length == 1)
         {
-            var candidate = candidates[0];
-            if (!accessors.TryGetValue(candidate.Method, out var descriptor)) return;
-            BindingFlags required = candidate.Method.IsStatic ? BindingFlags.Static : BindingFlags.Instance;
-            if (candidate.Inherited && candidate.Method.IsStatic) required |= BindingFlags.FlattenHierarchy;
-            int mask = (int)(required | (candidate.Inherited ? BindingFlags.DeclaredOnly : 0));
-            output.AppendLine($"                    case {literal} when ({countCondition}) && ((int)flags & {mask}) == {(int)required}:");
-            output.AppendLine($"                        method = {descriptor}; return true;");
+            EmitSingle(output, accessors, literal, countCondition, candidates[0]);
             return;
         }
 
@@ -83,11 +94,21 @@ internal static class MethodNameQueryEmitter
         for (int flags = 0; flags <= (int)maskFlags; flags++)
         {
             if ((flags & ~(int)maskFlags) != 0) continue;
-            var selected = candidates.Where(m =>
-                ((BindingFlags)flags & (m.Method.IsStatic ? BindingFlags.Static : BindingFlags.Instance)) != 0 &&
-                (!m.Inherited || (((BindingFlags)flags & BindingFlags.DeclaredOnly) == 0 &&
-                 (!m.Method.IsStatic || ((BindingFlags)flags & BindingFlags.FlattenHierarchy) != 0)))).Take(2).ToArray();
-            if (selected.Length != 1 || !accessors.TryGetValue(selected[0].Method, out var accessor)) continue;
+            IMethodSymbol? selected = null;
+            foreach (var candidate in candidates)
+            {
+                BindingFlags required = candidate.Method.IsStatic ? BindingFlags.Static : BindingFlags.Instance;
+                if (((BindingFlags)flags & required) == 0) continue;
+                if (candidate.Inherited && (((BindingFlags)flags & BindingFlags.DeclaredOnly) != 0 ||
+                    (candidate.Method.IsStatic && ((BindingFlags)flags & BindingFlags.FlattenHierarchy) == 0))) continue;
+                if (selected is not null)
+                {
+                    selected = null;
+                    break;
+                }
+                selected = candidate.Method;
+            }
+            if (selected is null || !accessors.TryGetValue(selected, out var accessor)) continue;
             if (!cases.TryGetValue(accessor, out var values)) cases.Add(accessor, values = new List<int>());
             values.Add(flags);
         }
