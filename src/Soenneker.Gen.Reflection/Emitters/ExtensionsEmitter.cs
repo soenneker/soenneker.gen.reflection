@@ -69,36 +69,45 @@ internal static class ExtensionsEmitter
     {
         string typeName = typeSymbol.ToDisplayString();
         string className = Emitter.SanitizeTypeName(typeName);
-        var sb = new StringBuilder();
-        // Generate cached static readonly field
-        sb.AppendLine($"    /// <summary>");
-        sb.AppendLine($"    /// Cached TypeInfoGen instance for {typeName}");
-        sb.AppendLine($"    /// </summary>");
-        sb.AppendLine($"    private static readonly TypeInfoGen _{className}TypeInfo = ");
-        sb.AppendLine($"        new TypeInfoGen(\"{Emitter.GetTypeName(typeSymbol)}\", \"{typeName}\", \"{typeName}, {typeSymbol.ContainingAssembly?.Name ?? "Unknown"}\", {typeSymbol.IsValueType.ToString().ToLower()}, {typeSymbol.IsReferenceType.ToString().ToLower()}, {(typeSymbol is INamedTypeSymbol namedType && namedType.IsGenericType).ToString().ToLower()}, {Emitter.IsNullableType(typeSymbol).ToString().ToLower()}, ");
+        // The cached field repeats the display name and generated class name.
+        var sb = new StringBuilder(448 + 3 * typeName.Length + 7 * className.Length);
+        sb.AppendLine("    /// <summary>");
+        sb.Append("    /// Cached TypeInfoGen instance for ").AppendLine(typeName);
+        sb.AppendLine("    /// </summary>");
+        sb.Append("    private static readonly TypeInfoGen _").Append(className).AppendLine("TypeInfo = ");
+        sb.Append("        new TypeInfoGen(\"").Append(Emitter.GetTypeName(typeSymbol)).Append("\", \"")
+          .Append(typeName).Append("\", \"").Append(typeName).Append(", ").Append(typeSymbol.ContainingAssembly?.Name ?? "Unknown")
+          .Append("\", ").Append(Bool(typeSymbol.IsValueType)).Append(", ").Append(Bool(typeSymbol.IsReferenceType)).Append(", ")
+          .Append(Bool(typeSymbol is INamedTypeSymbol { IsGenericType: true })).Append(", ").Append(Bool(Emitter.IsNullableType(typeSymbol)))
+          .AppendLine(", ");
 
-        // For array types, use empty arrays
         if (typeSymbol is IArrayTypeSymbol)
-        {
-            sb.AppendLine($"            Array.Empty<FieldInfoGen>(), Array.Empty<PropertyInfoGen>(), Array.Empty<MethodInfoGen>(), {Emitter.GetUnderlyingTypeName(typeSymbol)}, {Emitter.GetGenericTypeArgumentNames(typeSymbol)});");
-        }
+            sb.Append("            Array.Empty<FieldInfoGen>(), Array.Empty<PropertyInfoGen>(), Array.Empty<MethodInfoGen>(), ");
         else
-        {
-            sb.AppendLine($"            {className}TypeInfoGen.Fields, {className}TypeInfoGen.Properties, {className}TypeInfoGen.Methods, {Emitter.GetUnderlyingTypeName(typeSymbol)}, {Emitter.GetGenericTypeArgumentNames(typeSymbol)}, {className}TypeInfoGen.GetFieldIndex, {className}TypeInfoGen.GetPropertyIndex, {className}TypeInfoGen.GetMethodIndex);");
-        }
+            sb.Append("            ").Append(className).Append("TypeInfoGen.Fields, ").Append(className)
+              .Append("TypeInfoGen.Properties, ").Append(className).Append("TypeInfoGen.Methods, ");
+
+        sb.Append(Emitter.GetUnderlyingTypeName(typeSymbol)).Append(", ").Append(Emitter.GetGenericTypeArgumentNames(typeSymbol));
+        if (typeSymbol is not IArrayTypeSymbol)
+            sb.Append(", ").Append(className).Append("TypeInfoGen.GetFieldIndex, ").Append(className)
+              .Append("TypeInfoGen.GetPropertyIndex, ").Append(className).Append("TypeInfoGen.GetMethodIndex");
+
+        sb.AppendLine(");");
         sb.AppendLine();
         string field = sb.ToString();
         sb.Clear();
-        // Generate instance method replacement that returns cached instance
-        sb.AppendLine($"    /// <summary>");
-        sb.AppendLine($"    /// Optimized GetTypeGen for {typeName}");
-        sb.AppendLine($"    /// </summary>");
-        sb.AppendLine($"    [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]");
-        sb.AppendLine($"    public static TypeInfoGen GetTypeGen(this {typeName} obj)");
-        sb.AppendLine($"    {{");
-        sb.AppendLine($"        return _{className}TypeInfo;");
-        sb.AppendLine($"    }}");
+
+        sb.AppendLine("    /// <summary>");
+        sb.Append("    /// Optimized GetTypeGen for ").AppendLine(typeName);
+        sb.AppendLine("    /// </summary>");
+        sb.AppendLine("    [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]");
+        sb.Append("    public static TypeInfoGen GetTypeGen(this ").Append(typeName).AppendLine(" obj)");
+        sb.AppendLine("    {");
+        sb.Append("        return _").Append(className).AppendLine("TypeInfo;");
+        sb.AppendLine("    }");
         sb.AppendLine();
         return (field, sb.ToString());
+
+        static string Bool(bool value) => value ? "true" : "false";
     }
 }

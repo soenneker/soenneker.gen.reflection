@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
 using System;
+using System.Buffers;
 using System.Linq;
 using System.Text;
 
@@ -40,25 +41,48 @@ internal static class Emitter
     /// </summary>
     public static string SanitizeTypeName(string typeName)
     {
-        // Create a more sophisticated sanitization that preserves uniqueness
-        string sanitized = typeName
-            .Replace("<", "Of")
-            .Replace(">", "")
-            .Replace(",", "And")
-            .Replace(" ", "")
-            .Replace(".", "")
-            .Replace("[", "Array")
-            .Replace("]", "")
-            .Replace("?", "Nullable")
-            .Replace("&", "Ref");
-        
-        // Ensure it starts with a letter
-        if (char.IsDigit(sanitized[0]))
+        int first = 0;
+        while (first < typeName.Length && typeName[first] is not ('<' or '>' or ',' or ' ' or '.' or '[' or ']' or '?' or '&'))
+            first++;
+
+        if (first == typeName.Length)
+            return char.IsDigit(typeName[0]) ? "T" + typeName : typeName;
+
+        // The longest replacement is "Nullable". Leave room for a leading digit prefix.
+        int capacity = checked(first + (typeName.Length - first) * 8 + 1);
+        char[]? rented = null;
+        Span<char> buffer = capacity <= 768 ? stackalloc char[capacity] : (rented = ArrayPool<char>.Shared.Rent(capacity));
+        try
         {
-            sanitized = "T" + sanitized;
+            typeName.AsSpan(0, first).CopyTo(buffer.Slice(1));
+            int offset = first + 1;
+            for (int i = first; i < typeName.Length; i++)
+            {
+                char c = typeName[i];
+                switch (c)
+                {
+                    case '>': case ' ': case '.': case ']': continue;
+                    case '<': "Of".AsSpan().CopyTo(buffer.Slice(offset)); offset += 2; break;
+                    case ',': "And".AsSpan().CopyTo(buffer.Slice(offset)); offset += 3; break;
+                    case '[': "Array".AsSpan().CopyTo(buffer.Slice(offset)); offset += 5; break;
+                    case '?': "Nullable".AsSpan().CopyTo(buffer.Slice(offset)); offset += 8; break;
+                    case '&': "Ref".AsSpan().CopyTo(buffer.Slice(offset)); offset += 3; break;
+                    default: buffer[offset++] = c; break;
+                }
+            }
+
+            Span<char> result = buffer.Slice(1, offset - 1);
+            if (!char.IsDigit(result[0]))
+                return result.ToString();
+
+            buffer[0] = 'T';
+            return buffer.Slice(0, offset).ToString();
         }
-        
-        return sanitized;
+        finally
+        {
+            if (rented != null)
+                ArrayPool<char>.Shared.Return(rented);
+        }
     }
 
     /// <summary>
@@ -112,8 +136,7 @@ internal static class Emitter
             return ns + name;
         }
 
-        return typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
-            .Replace("global::", "global::");
+        return typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
     }
 
     /// <summary>
