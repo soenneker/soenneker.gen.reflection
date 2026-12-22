@@ -76,12 +76,12 @@ internal static class TypeInfoEmitter
         sb.AppendLine($"    /// <summary>");
         sb.AppendLine($"    /// Gets the full type name for {typeName}");
         sb.AppendLine($"    /// </summary>");
-        sb.AppendLine($"    public static string FullName => \"{typeSymbol.ToDisplayString()}\";");
+        sb.AppendLine($"    public static string FullName => \"{typeName}\";");
         sb.AppendLine();
         sb.AppendLine($"    /// <summary>");
         sb.AppendLine($"    /// Gets the assembly qualified name for {typeName}");
         sb.AppendLine($"    /// </summary>");
-        sb.AppendLine($"    public static string AssemblyQualifiedName => \"{typeSymbol.ToDisplayString()}, {typeSymbol.ContainingAssembly?.Name ?? "Unknown"}\";");
+        sb.AppendLine($"    public static string AssemblyQualifiedName => \"{typeName}, {typeSymbol.ContainingAssembly?.Name ?? "Unknown"}\";");
         sb.AppendLine();
         sb.AppendLine($"    /// <summary>");
         sb.AppendLine($"    /// Gets whether {typeName} is a value type");
@@ -151,12 +151,13 @@ internal static class TypeInfoEmitter
         sb.AppendLine($"    private static readonly FieldInfoGen[] _fields = new FieldInfoGen[]");
         sb.AppendLine($"    {{");
         
+        string? declaringType = null;
         foreach (IFieldSymbol field in allInstanceFields)
         {
             string fieldType = Emitter.GetTypeName(field.Type);
             if (field.DeclaredAccessibility == Accessibility.Public)
             {
-                string declaringType = typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                declaringType ??= typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
                 string castType = Emitter.FormatFullyQualified(field.Type);
                 var getter = $"new Func<object, object>(obj => (({declaringType})obj).{field.Name})";
                 string setter = field.IsReadOnly ? "null" : $"new Action<object, object>((obj, value) => (({declaringType})obj).{field.Name} = ({castType})value)";
@@ -187,20 +188,49 @@ internal static class TypeInfoEmitter
         sb.AppendLine($"    private static readonly PropertyInfoGen[] _properties = new PropertyInfoGen[]");
         sb.AppendLine($"    {{");
         
+        string? declaringType = null;
         foreach (IPropertySymbol property in properties)
         {
-            string declaringType = typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            declaringType ??= typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             string propTypeName = Emitter.GetTypeName(property.Type);
             string castType = property.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             bool canRead = property.GetMethod?.DeclaredAccessibility == Accessibility.Public;
             bool canWrite = property.SetMethod?.DeclaredAccessibility == Accessibility.Public && !property.SetMethod.IsInitOnly;
-            string getter = canRead ? $"new Func<object, object>(obj => (({declaringType})obj).{property.Name})" : "null";
-            string setter = canWrite ? $"new Action<object, object>((obj, value) => (({declaringType})obj).{property.Name} = ({castType})value)" : "null";
-            string typedGetter = canRead ? $"new Func<{declaringType}, {castType}>(static obj => obj.@{property.Name})" : "null";
-            string typedSetter = canWrite && typeSymbol.IsReferenceType ? $"new Action<{declaringType}, {castType}>(static (obj, value) => obj.@{property.Name} = value)" : "null";
             // Provide a richer TypeInfoGen for property type to allow IsGenericType checks
             string displayName = property.Type.ToDisplayString();
-            sb.AppendLine($"        new PropertyInfoGen(\"{property.Name}\", new TypeInfoGen(\"{propTypeName}\", \"{displayName}\", \"{displayName}, {property.ContainingType.ContainingAssembly.Name}\", {Bool(property.Type.IsValueType)}, {Bool(property.Type.IsReferenceType)}, {Bool((property.Type is INamedTypeSymbol pNamed && pNamed.IsGenericType))}, {Bool(Emitter.IsNullableType(property.Type))}, Array.Empty<FieldInfoGen>(), Array.Empty<PropertyInfoGen>(), Array.Empty<MethodInfoGen>(), {Emitter.GetUnderlyingTypeName(property.Type)}, {Emitter.GetGenericTypeArgumentNames(property.Type)}), {Bool(canRead)}, {Bool(canWrite)}, {getter}, {setter}, {typedGetter}, {typedSetter}),");
+            sb.Append("        new PropertyInfoGen(\"").Append(property.Name)
+                .Append("\", new TypeInfoGen(\"").Append(propTypeName)
+                .Append("\", \"").Append(displayName).Append("\", \"").Append(displayName)
+                .Append(", ").Append(property.ContainingType.ContainingAssembly.Name).Append("\", ")
+                .Append(Bool(property.Type.IsValueType)).Append(", ").Append(Bool(property.Type.IsReferenceType)).Append(", ")
+                .Append(Bool(property.Type is INamedTypeSymbol pNamed && pNamed.IsGenericType)).Append(", ")
+                .Append(Bool(Emitter.IsNullableType(property.Type)))
+                .Append(", Array.Empty<FieldInfoGen>(), Array.Empty<PropertyInfoGen>(), Array.Empty<MethodInfoGen>(), ")
+                .Append(Emitter.GetUnderlyingTypeName(property.Type)).Append(", ").Append(Emitter.GetGenericTypeArgumentNames(property.Type))
+                .Append("), ").Append(Bool(canRead)).Append(", ").Append(Bool(canWrite)).Append(", ");
+            if (canRead)
+                sb.Append("new Func<object, object>(obj => ((").Append(declaringType).Append(")obj).").Append(property.Name).Append(')');
+            else
+                sb.Append("null");
+            sb.Append(", ");
+            if (canWrite)
+                sb.Append("new Action<object, object>((obj, value) => ((").Append(declaringType).Append(")obj).")
+                    .Append(property.Name).Append(" = (").Append(castType).Append(")value)");
+            else
+                sb.Append("null");
+            sb.Append(", ");
+            if (canRead)
+                sb.Append("new Func<").Append(declaringType).Append(", ").Append(castType).Append(">(static obj => obj.@")
+                    .Append(property.Name).Append(')');
+            else
+                sb.Append("null");
+            sb.Append(", ");
+            if (canWrite && typeSymbol.IsReferenceType)
+                sb.Append("new Action<").Append(declaringType).Append(", ").Append(castType).Append(">(static (obj, value) => obj.@")
+                    .Append(property.Name).Append(" = value)");
+            else
+                sb.Append("null");
+            sb.AppendLine("),");
         }
         
         sb.AppendLine($"    }};");
@@ -221,10 +251,21 @@ internal static class TypeInfoEmitter
         
         foreach (IMethodSymbol method in methods)
         {
-            string parameterTypes = method.Parameters.Length == 0
-                ? "Array.Empty<string>()"
-                : $"new string[] {{ {string.Join(", ", method.Parameters.Select(parameter => $"\"{Emitter.GetTypeName(parameter.Type)}\""))} }}";
-            sb.AppendLine($"        new MethodInfoGen(\"{method.Name}\", \"{Emitter.GetTypeName(method.ReturnType)}\", {Bool(method.IsStatic)}, {parameterTypes}),");
+            sb.Append("        new MethodInfoGen(\"").Append(method.Name).Append("\", \"")
+                .Append(Emitter.GetTypeName(method.ReturnType)).Append("\", ").Append(Bool(method.IsStatic)).Append(", ");
+            if (method.Parameters.Length == 0)
+                sb.Append("Array.Empty<string>()");
+            else
+            {
+                sb.Append("new string[] { ");
+                for (int i = 0; i < method.Parameters.Length; i++)
+                {
+                    if (i != 0) sb.Append(", ");
+                    sb.Append('"').Append(Emitter.GetTypeName(method.Parameters[i].Type)).Append('"');
+                }
+                sb.Append(" }");
+            }
+            sb.AppendLine("),");
         }
         
         sb.AppendLine($"    }};");
