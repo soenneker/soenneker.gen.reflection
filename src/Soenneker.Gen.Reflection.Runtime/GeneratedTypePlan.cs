@@ -593,10 +593,20 @@ public class GeneratedTypePlan : IGeneratedInheritedAttributeProvider
         for (int i = 0; i < calls.Count; i++)
         {
             var call = calls[i];
-            if (call.Name == name && Matches(call.GenericArguments, genericArguments) && Matches(call.ParameterTypes, types))
+            if (call.Name == name && Matches(call.GenericArguments, genericArguments) && MatchesParameters(call, types))
                 return call;
         }
         return null;
+    }
+
+    private static bool MatchesParameters(GeneratedCall call, Type[] types)
+    {
+        if (call.ParameterCount != types.Length)
+            return false;
+        for (int i = 0; i < types.Length; i++)
+            if (call.GetParameterType(i) != types[i])
+                return false;
+        return true;
     }
 
     private static bool Matches(IReadOnlyList<Type> parameters, Type[] types)
