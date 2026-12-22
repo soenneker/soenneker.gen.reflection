@@ -25,7 +25,7 @@ name.SetValue(customer, "Grace");
 Console.WriteLine(customer.Name);           // Grace
 ```
 
-Install the package in the project that calls `GetTypeGen()`. The generator sees the receiver’s compile-time type and emits metadata and accessors. Lookup is case-sensitive, covers declared members, and returns null for a missing property. Public getters and ordinary public setters support value access.
+Install the package in the project that calls `GetTypeGen()`. The generator sees the receiverâ€™s compile-time type and emits metadata and accessors. Lookup is case-sensitive, covers declared members, and returns null for a missing property. Public getters and ordinary public setters support value access.
 
 Run the [console demo](test/Soenneker.Gen.Reflection.Tests.ConsoleDemo/Program.cs) from the repository root:
 
@@ -35,7 +35,7 @@ dotnet run --project test/Soenneker.Gen.Reflection.Tests.ConsoleDemo
 
 ## Choose an entry point
 
-| When you have… | Use |
+| When you haveâ€¦ | Use |
 | --- | --- |
 | A typed object and a member name | `customer.ReadPropertyGen<string>("Name")` or `customer.WritePropertyGen("Name", value)`. Supported constant names compile to direct access. Other cases fall back to reflection. |
 | A typed object whose members you want to inspect | `customer.GetTypeGen()`. Enumerate its fields, properties, and method signatures. |
