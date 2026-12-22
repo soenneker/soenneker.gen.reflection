@@ -46,7 +46,7 @@ internal static class DelegateBindingInterceptors
 
     private static string? Body(IInvocationOperation call, SemanticModel model, CancellationToken ct)
     {
-        var args = call.Arguments.OrderBy(a => a.Parameter!.Ordinal).ToArray();
+        var args = MemberAccessorsGenerator.InParameterOrder(call.Arguments);
         if (args[2].Value.ConstantValue is not { HasValue: true, Value: string name }) return null;
         bool ignoreCase = args.Length >= 4;
         if (ignoreCase && args[3].Value.ConstantValue is { HasValue: true, Value: true }) return null;

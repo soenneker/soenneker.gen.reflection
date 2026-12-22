@@ -15,7 +15,7 @@ internal static class NestedTypeQueryEmitter
     internal static string? Body(IInvocationOperation call, SemanticModel model, CancellationToken ct)
     {
         bool list = call.TargetMethod.Name == "GetNestedTypes";
-        var args = call.Arguments.OrderBy(a => a.Parameter!.Ordinal).ToArray();
+        var args = MemberAccessorsGenerator.InParameterOrder(call.Arguments);
         bool hasFlags = args.Length == (list ? 1 : 2);
         BindingFlags flags = BindingFlags.Public;
         if (hasFlags)

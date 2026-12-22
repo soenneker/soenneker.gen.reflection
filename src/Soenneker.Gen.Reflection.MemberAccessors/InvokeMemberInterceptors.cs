@@ -23,7 +23,7 @@ internal static class InvokeMemberInterceptors
                 if (model.GetOperation(syntax, ct) is not IInvocationOperation call || call.TargetMethod.Parameters.Length is not (5 or 6 or 8) ||
                     !SymbolEqualityComparer.Default.Equals(call.TargetMethod.ContainingType, compilation.GetSpecialType(SpecialType.System_Object)
                         .ContainingAssembly.GetTypeByMetadataName("System.Type"))) return default;
-                var args = call.Arguments.OrderBy(a => a.Parameter!.Ordinal).ToArray();
+                var args = MemberAccessorsGenerator.InParameterOrder(call.Arguments);
                 if (args[0].Value.ConstantValue is not { HasValue: true, Value: string name } || args[1].Value.ConstantValue is not { HasValue: true, Value: int bits } ||
                     args[2].Value.ConstantValue is not { HasValue: true, Value: null }) return default;
                 // Named arguments may reorder the supplied array, and modifiers can request by-reference binding.

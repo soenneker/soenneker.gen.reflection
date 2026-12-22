@@ -23,7 +23,7 @@ internal static class AttributeReadEmitter
             !ReflectionSymbols.CanName(filter, compilation) || !filter.IsSealed || AttributePresenceEmitter.HasConditionalUsage(filter))
             return null;
 
-        var args = call.Arguments.OrderBy(a => a.Parameter!.Ordinal).ToArray();
+        var args = MemberAccessorsGenerator.InParameterOrder(call.Arguments);
         bool hasFlag = args.Length == 2;
         bool? inherit = !hasFlag ? true : args[1].Value.ConstantValue is { HasValue: true, Value: bool flag } ? flag : null;
         var subject = args[0].Value;

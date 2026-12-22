@@ -16,13 +16,13 @@ internal static class GenericLookupDiscovery
             return null;
 
         // Named arguments may be evaluated in a different order from the method signature.
-        var inputs = call.Arguments.OrderBy(a => a.Parameter!.Ordinal).Select(a => a.Value).ToArray();
-        if (inputs[0] is not ITypeOfOperation { TypeOperand: INamedTypeSymbol owner } || inputs[1].ConstantValue is not { HasValue: true, Value: string name })
+        var inputs = MemberAccessorsGenerator.InParameterOrder(call.Arguments);
+        if (inputs[0].Value is not ITypeOfOperation { TypeOperand: INamedTypeSymbol owner } || inputs[1].Value.ConstantValue is not { HasValue: true, Value: string name })
             return null;
         var compilation = context.SemanticModel.Compilation;
         if (!ReflectionSymbols.CanName(owner, compilation)) return null;
-        var generic = inputs[2] is ITypeOfOperation one ? new[] { one.TypeOperand } : TypeList(inputs[2]);
-        var parameters = inputs.Length != 4 ? System.Array.Empty<ITypeSymbol>() : TypeList(inputs[3]);
+        var generic = inputs[2].Value is ITypeOfOperation one ? new[] { one.TypeOperand } : TypeList(inputs[2].Value);
+        var parameters = inputs.Length != 4 ? System.Array.Empty<ITypeSymbol>() : TypeList(inputs[3].Value);
         if (generic == null || generic.Length == 0 || parameters == null ||
             generic.Any(t => !MemberAccessorsGenerator.DispatchArgument(t, compilation)))
             return null;

@@ -58,7 +58,7 @@ internal static class InterfaceQueryEmitter
         if (!CompleteHierarchy(type, compilation)) return null;
         var candidates = Candidates(type);
 
-        var args = call.Arguments.OrderBy(a => a.Parameter!.Ordinal).ToArray();
+        var args = MemberAccessorsGenerator.InParameterOrder(call.Arguments);
         bool hasFlag = args.Length == 2;
         if (hasFlag && args[1].Value.ConstantValue is { HasValue: true, Value: true }) return null;
         string original = $"typeof({TypePlanEmitter.Name(type)}).GetInterface(name" + (hasFlag ? ", ignoreCase)" : ")");

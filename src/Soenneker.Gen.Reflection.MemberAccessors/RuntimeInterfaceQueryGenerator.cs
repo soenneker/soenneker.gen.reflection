@@ -29,7 +29,7 @@ public sealed class RuntimeInterfaceQueryGenerator : IIncrementalGenerator
                     !SymbolEqualityComparer.Default.Equals(call.TargetMethod.ContainingType,
                         input.Right.GetSpecialType(SpecialType.System_Object).ContainingAssembly.GetTypeByMetadataName("System.Type")))
                     return default;
-                var args = call.Arguments.OrderBy(a => a.Parameter!.Ordinal).ToArray();
+                var args = MemberAccessorsGenerator.InParameterOrder(call.Arguments);
                 bool flag = args.Length == 2;
                 if (args[0].Value.ConstantValue is not { HasValue: true, Value: string name } || !InterfaceQueryEmitter.OrdinaryName(name) ||
                     flag && args[1].Value.ConstantValue is { HasValue: true, Value: true }) return default;

@@ -14,6 +14,42 @@ public sealed class MemberAccessorsGenerator : IIncrementalGenerator
 {
     private const string AttributeName = "Soenneker.Gen.Reflection.GenerateMemberAccessorsAttribute";
 
+    internal static ImmutableArray<IArgumentOperation> InParameterOrder(ImmutableArray<IArgumentOperation> arguments)
+    {
+        if (arguments.Length < 2)
+            return arguments;
+
+        // Roslyn preserves evaluation order. Only out-of-order named arguments need a copy.
+        int previous = arguments[0].Parameter?.Ordinal ?? -1;
+        for (int i = 1; i < arguments.Length; i++)
+        {
+            int ordinal = arguments[i].Parameter?.Ordinal ?? -1;
+            if (ordinal < previous)
+                return ReorderArguments(arguments);
+            previous = ordinal;
+        }
+        return arguments;
+    }
+
+    private static ImmutableArray<IArgumentOperation> ReorderArguments(ImmutableArray<IArgumentOperation> arguments)
+    {
+        if (arguments.Length == 2)
+            return ImmutableArray.Create(arguments[1], arguments[0]);
+
+        var ordered = ImmutableArray.CreateBuilder<IArgumentOperation>(arguments.Length);
+        ordered.Count = arguments.Length;
+        foreach (IArgumentOperation argument in arguments)
+        {
+            int position = argument.Parameter?.Ordinal ?? -1;
+            // Retain stable ordering if a parameter is missing or shared by multiple arguments.
+            if ((uint)position >= (uint)arguments.Length || ordered[position] != null)
+                return arguments.OrderBy(static arg => arg.Parameter?.Ordinal).ToImmutableArray();
+
+            ordered[position] = argument;
+        }
+        return ordered.MoveToImmutable();
+    }
+
     private static bool HasAccessorsAttribute(ITypeParameterSymbol parameter)
     {
         foreach (var attribute in parameter.GetAttributes())

@@ -24,7 +24,7 @@ internal static class AttributePresenceEmitter
             (!instance && !SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, member)))
             return null;
 
-        var args = call.Arguments.OrderBy(a => a.Parameter?.Ordinal).ToArray();
+        var args = MemberAccessorsGenerator.InParameterOrder(call.Arguments);
         var subject = instance ? call.Instance : args[0].Value;
         if (subject is IConversionOperation { IsImplicit: true, OperatorMethod: null } conversion)
             subject = conversion.Operand;
@@ -36,7 +36,7 @@ internal static class AttributePresenceEmitter
         if (filters.Length is 0 or > 8) return null;
 
         bool hasFlag = method.Parameters.Last().Type.SpecialType == SpecialType.System_Boolean;
-        var flag = hasFlag ? args.Last().Value.ConstantValue : default;
+        var flag = hasFlag ? args[args.Length - 1].Value.ConstantValue : default;
         bool? fixedFlag = hasFlag ? (flag.HasValue ? flag.Value as bool? : null) : true;
         string signature = "bool $method(" + (instance || extension ? "this " : "") + "global::System.Reflection.MemberInfo element, global::System.Type attributeType" +
                            (hasFlag ? ", bool inherit" : "") + ")";

@@ -50,7 +50,7 @@ internal static class MemberLookupQueryEmitter
         if (TryReadLookup(lookup, out var name, out var flags))
             return FindMatches(type, name, lookup.TargetMethod.Name, flags, compilation, ct, allowReferenced);
 
-        var args = lookup.Arguments.OrderBy(a => a.Parameter!.Ordinal).ToArray();
+        var args = MemberAccessorsGenerator.InParameterOrder(lookup.Arguments);
         if (lookup.TargetMethod.Name != "GetMethod" || args.Length is not (2 or 3) ||
             args[0].Value.ConstantValue is not { HasValue: true, Value: string literal } ||
             args[args.Length - 1].Parameter?.Type is not IArrayTypeSymbol array ||
@@ -74,13 +74,14 @@ internal static class MemberLookupQueryEmitter
         ITypeSymbol? returnType = null;
         if (!TryReadLookup(lookup, out var name, out var flags))
         {
-            var args = lookup.Arguments.OrderBy(a => a.Parameter!.Ordinal).ToArray();
+            var args = MemberAccessorsGenerator.InParameterOrder(lookup.Arguments);
             if (args.Length is not (2 or 3) || args[0].Value.ConstantValue is not { HasValue: true, Value: string literal })
                 return null;
             name = literal;
             flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static;
-            foreach (var arg in args.Skip(1))
+            for (int i = 1; i < args.Length; i++)
             {
+                var arg = args[i];
                 if (SymbolEqualityComparer.Default.Equals(arg.Parameter!.Type, lookup.TargetMethod.ContainingType) &&
                     arg.Value is ITypeOfOperation result)
                     returnType = result.TypeOperand;
@@ -106,7 +107,7 @@ internal static class MemberLookupQueryEmitter
     {
         name = "";
         flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static;
-        var args = call.Arguments.OrderBy(a => a.Parameter!.Ordinal).ToArray();
+        var args = MemberAccessorsGenerator.InParameterOrder(call.Arguments);
         if (args.Length is not (1 or 2) || args[0].Value.ConstantValue is not { HasValue: true, Value: string literal } ||
             literal.Length == 0 || !literal.All(c => c == '_' || char.IsLetterOrDigit(c))) return false;
         if (args.Length == 2)

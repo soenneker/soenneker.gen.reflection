@@ -72,7 +72,7 @@ internal static class ConstructorInvokeQueryEmitter
         if (type.TypeKind is not (TypeKind.Class or TypeKind.Struct) || type.IsComImport || type.HasUnsupportedMetadata ||
             type.DeclaringSyntaxReferences.Any(r => r.GetSyntax(ct) is TypeDeclarationSyntax d && d.Modifiers.Any(SyntaxKind.PartialKeyword))) return null;
 
-        var args = lookup.Arguments.OrderBy(a => a.Parameter!.Ordinal).ToArray();
+        var args = MemberAccessorsGenerator.InParameterOrder(lookup.Arguments);
         if (args.Length is not (1 or 2) || args[args.Length - 1].Parameter?.Type is not IArrayTypeSymbol array ||
             !SymbolEqualityComparer.Default.Equals(array.ElementType, lookup.TargetMethod.ContainingType)) return null;
         BindingFlags flags = BindingFlags.Public | BindingFlags.Instance;
