@@ -30,8 +30,8 @@
         <PackageReference Include="Soenneker.Tests.Attributes.Local" Version="11.0.234" />
         <!-- Test dependencies also bring in the published generator. Use the source projects below. -->
         <PackageReference Include="Soenneker.Gen.Reflection" Version="11.0.84" ExcludeAssets="all" PrivateAssets="all" />
-        <PackageReference Include="Soenneker.Tests.Benchmark" Version="11.0.315" />
-        <PackageReference Include="Soenneker.Utils.Test" Version="11.0.352" />
+        <PackageReference Include="Soenneker.Tests.Benchmark" Version="11.0.316" />
+        <PackageReference Include="Soenneker.Utils.Test" Version="11.0.353" />
         <PackageReference Include="Soenneker.Tests.Unit" Version="11.0.1525" />
         <PackageReference Include="TUnit" Version="1.96.0" />
     </ItemGroup>
